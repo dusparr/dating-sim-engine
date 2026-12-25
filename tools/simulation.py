@@ -16,7 +16,7 @@ class Simulation:
             if r["id"] in ids or type(r["priority"]) is not int or not -1000<=r["priority"]<=1000 or r["policy"] not in ("suspend","replace"):raise ValueError("rule")
             ids.add(r["id"]);validate_condition(r["condition"])
         self.sequence=0
-    def dispatch(self,trigger,context,authorize):
+    def _dispatch_one(self,trigger,context,authorize):
         # Context and authorization are trusted host inputs.
         identifier(trigger)
         state,selected=self.reactions.dispatch(trigger,self.tags,self.state,context)
@@ -30,3 +30,18 @@ class Simulation:
         accepted=activities.arbitrate(requests,authorize)
         self.state=state;self.activities=activities;self.sequence+=1
         return {"reactions":selected,"interruption":accepted}
+    def dispatch_chain(self,trigger,context,authorize):
+        working=deepcopy(self);queue=[(trigger,dict(context))];trace=[]
+        while queue:
+            if len(trace)>=32:raise ValueError("event cascade budget")
+            event,ctx=queue.pop(0)
+            result=working._dispatch_one(event,ctx,authorize)
+            trace.append(dict(result,event=event))
+            if result["interruption"]:
+                queue.append(("activity.interrupted",dict(ctx,previous_activity=ctx["activity"],activity=next(k for k in working.activities.active if k.startswith(f"reaction.{working.sequence-1}.")))))
+        self.state=working.state;self.activities=working.activities;self.sequence=working.sequence
+        return trace
+    def dispatch(self,trigger,context,authorize):
+        first=self.dispatch_chain(trigger,context,authorize)[0]
+        return {k:first[k] for k in ("reactions","interruption")}
+
