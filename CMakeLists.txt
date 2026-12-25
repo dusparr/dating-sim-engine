@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(DatingSimEngine LANGUAGES CXX)
+enable_testing()
+add_executable(discovery_test tests/discovery.cpp)
+target_compile_features(discovery_test PRIVATE cxx_std_20)
+target_include_directories(discovery_test PRIVATE include)
+add_test(NAME discovery COMMAND discovery_test)
