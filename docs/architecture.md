@@ -1,0 +1,4 @@
+# Architecture
+Trusted providers fetch bounded metadata; normalize GitHub repository IDs, resolve refs to immutable commits and validate manifest paths before traversal. Discovery is independent of trust and activation. SQLite stores graph edges and package candidates; a separate constraint solver selects versions. Package identity includes SHA-256; same ID/version with different hashes is a conflict, not a mirror.
+ 
+Planned: transactional metadata refresh, FTS search, semantic version solver, archive quarantine, declarative interpreter, atomic profile activation, Godot presentation. No executable mod code. Provider credentials remain outside simulation. Installed profiles work offline from pinned lockfiles. Discovery implementation currently accepts canonical keys from a caller; network resolution, input validation and failure recovery are not implemented.
