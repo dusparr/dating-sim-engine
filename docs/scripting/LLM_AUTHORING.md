@@ -5,7 +5,7 @@ When asked to generate a mechanic:
 1. Identify initial integer state and namespaced keys.
 2. Translate the mechanic into set, add and if_ge only.
 3. Output a valid JSON action array, without comments or trailing commas.
-4. Validate all branches against the schema; check maximum nesting, integer range, state size and worst-case instruction count separately.
+4. Validate all branches against the schema; check maximum nesting, integer range, state size and total static instruction count across all branches separately. Run `python -m tools.script_check path.json` when local execution is available.
 5. Provide initial state and expected final state as separate JSON objects, plus at least one boundary or failure case.
 6. If a requested feature cannot be represented, explain the limitation instead of inventing an opcode.
 
