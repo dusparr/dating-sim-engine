@@ -1,0 +1,2 @@
+# Package security
+The preliminary ZIP inspector checks hashes, paths, file types, encryption and declared expansion limits without extracting. It is not sufficient for activation: actual decompression budgets, CRC checks, file/directory collisions, manifest validation, media decoding isolation, immutable quarantine storage and race-free extraction must be implemented. No package may be activated on the basis of this inspection alone.
