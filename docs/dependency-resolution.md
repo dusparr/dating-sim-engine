@@ -1,0 +1,2 @@
+# Dependency resolution prototype
+Run python -m unittest discover -s tests -p 'test_*.py' locally. Stable numeric versions and whitespace-separated comparison constraints only; no prereleases, caret ranges, capabilities or optional dependencies yet. Solver backtracks, checks conflicts in both directions, accepts satisfiable dependency cycles and bounds search. Initialization ordering is separate. Input manifests must be validated before calling solver. This development prototype is not integrated with discovery or production C++.
