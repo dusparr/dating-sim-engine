@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "array",
+  "maxItems": 256,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "trigger",
+      "priority",
+      "actions"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_.]{0,127}$"
+      },
+      "trigger": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_.]{0,127}$"
+      },
+      "priority": {
+        "type": "integer",
+        "minimum": -1000,
+        "maximum": 1000
+      },
+      "actions": {
+        "$ref": "actions.schema.json"
+      }
+    }
+  }
+}
