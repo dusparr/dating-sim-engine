@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dating Sim prototype actions",
+  "$ref": "#/$defs/actions",
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.]{0,127}$"
+    },
+    "value": {
+      "type": "integer",
+      "minimum": -1000000000,
+      "maximum": 1000000000
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 1024,
+      "items": {
+        "$ref": "#/$defs/action"
+      }
+    },
+    "action": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "key",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "set",
+                "add"
+              ]
+            },
+            "key": {
+              "$ref": "#/$defs/key"
+            },
+            "value": {
+              "$ref": "#/$defs/value"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "key",
+            "value",
+            "then",
+            "else"
+          ],
+          "properties": {
+            "op": {
+              "const": "if_ge"
+            },
+            "key": {
+              "$ref": "#/$defs/key"
+            },
+            "value": {
+              "$ref": "#/$defs/value"
+            },
+            "then": {
+              "$ref": "#/$defs/actions"
+            },
+            "else": {
+              "$ref": "#/$defs/actions"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
