@@ -14,3 +14,5 @@ Never output Python, JavaScript, Lua, GDScript, native binaries, shell commands 
 Suggested prompt: "Using the Dating Sim Engine prototype scripting reference and action schema, generate an action array for a conversation that increases affection by 2 and unlocks a route at 5. Include initial state, expected final state, and a threshold test. Use only documented instructions."
 
 Packaging: these arrays are authoring examples; automatic discovery and execution of action files inside installed packages is not implemented. Do not claim a generated package is playable.
+
+For world content, use [world.md](world.md), [world.schema.json](world.schema.json), [conditions.schema.json](conditions.schema.json), [dialogue.schema.json](dialogue.schema.json) and [examples/world](examples/world). Use JSON includes for large definitions. World rules use their own effect grammar; do not put grant_tag, revoke_tag, interrupt or action into integer action arrays. Host permissions are external, never self-granted by authored JSON. Generate original content, test fixtures and expected event traces. Do not assume automatic package activation or graphics.

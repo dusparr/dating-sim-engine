@@ -1,0 +1,33 @@
+{
+  "locations": [],
+  "characters": [
+    {
+      "id": "people.player",
+      "world": "town",
+      "tags": ["PLAYER"],
+      "schedule": [
+        {"start": 480, "end": 900, "priority": 10, "selector": {"all_tags": ["SCHOOL"]}},
+        {"start": 900, "end": 1200, "priority": 10, "selector": {"all_tags": ["CAFE"]}}
+      ]
+    },
+    {
+      "id": "people.alma",
+      "world": "town",
+      "tags": ["STUDENT"],
+      "schedule": [
+        {"start": 480, "end": 900, "priority": 10, "selector": {"all_tags": ["SCHOOL"]}},
+        {"start": 900, "end": 1200, "priority": 10, "selector": {"all_tags": ["CAFE"]}}
+      ]
+    },
+    {
+      "id": "people.bea",
+      "world": "town",
+      "tags": ["STUDENT", "JEALOUS"],
+      "schedule": [
+        {"start": 480, "end": 900, "priority": 10, "selector": {"all_tags": ["SCHOOL"]}},
+        {"start": 900, "end": 1200, "priority": 10, "selector": {"all_tags": ["CAFE"]}}
+      ]
+    }
+  ],
+  "rules": []
+}

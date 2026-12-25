@@ -24,7 +24,10 @@ Actions:
 ```
 Expected state: {"example.npc.affection":6,"example.npc.route":1}
 
-## Unsupported
-Dialogue, UI, event registration, strings as state values, entity references, random numbers, timers, loops, functions, variable operands, arithmetic expressions, cross-mod permissions and persistence are not implemented. Do not invent syntax for them. No eval, shell, network, filesystem, imports or executable scripts. This is not a complete security boundary or stable API.
+## Other implemented prototype systems
+See [world.md](world.md) for typed character/location definitions, tag queries, scheduling, reactive tag/action effects and conditional dialogue. See [events.md](events.md) for the legacy event registry. These features are not opcodes in the integer action array.
+
+## Unsupported in the integer action language
+UI, strings as state values, random numbers, loops, functions, variable operands, arithmetic expressions and persistence are not implemented. Do not invent syntax for them. No eval, shell, network, filesystem, imports or executable scripts. This is not a complete security boundary or stable API.
 
 See actions.schema.json for machine-readable structure and LLM_AUTHORING.md for generation instructions.

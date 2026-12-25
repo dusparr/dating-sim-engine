@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "enum": [
+            "all",
+            "any"
+          ]
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#"
+          },
+          "maxItems": 32,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "op",
+        "conditions"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "state_ge"
+        },
+        "key": {
+          "$ref": "actions.schema.json#/$defs/key"
+        },
+        "value": {
+          "$ref": "actions.schema.json#/$defs/value"
+        }
+      },
+      "required": [
+        "op",
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "tags"
+        },
+        "entity": {
+          "type": "string",
+          "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+        },
+        "all_tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        },
+        "any_tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        },
+        "exclude_tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+          },
+          "maxItems": 64,
+          "minItems": 0
+        }
+      },
+      "required": [
+        "op",
+        "entity"
+      ],
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "all_tags"
+          ],
+          "properties": {
+            "all_tags": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "any_tags"
+          ],
+          "properties": {
+            "any_tags": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "exclude_tags"
+          ],
+          "properties": {
+            "exclude_tags": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -29,7 +29,8 @@ class Simulation:
                     requests.append(Request(r["id"],actor,target,r["priority"],Activity(f"reaction.{self.sequence}.{i}",r["kind"],(actor,player)),r["policy"]))
         accepted=activities.arbitrate(requests,authorize)
         self.state=state;self.activities=activities;self.sequence+=1
-        return {"reactions":selected,"interruption":accepted}
+        return {"reactions":selected,"interruption":accepted,
+                "replacement":next((r.replacement.id for r in requests if r.id==accepted),None)}
     def dispatch_chain(self,trigger,context,authorize):
         working=deepcopy(self);queue=[(trigger,dict(context))];trace=[]
         while queue:
@@ -38,7 +39,7 @@ class Simulation:
             result=working._dispatch_one(event,ctx,authorize)
             trace.append(dict(result,event=event))
             if result["interruption"]:
-                queue.append(("activity.interrupted",dict(ctx,previous_activity=ctx["activity"],activity=next(k for k in working.activities.active if k.startswith(f"reaction.{working.sequence-1}.")))))
+                queue.append(("activity.interrupted",dict(ctx,previous_activity=ctx["activity"],activity=result["replacement"])))
         self.state=working.state;self.activities=working.activities;self.sequence=working.sequence
         return trace
     def dispatch(self,trigger,context,authorize):

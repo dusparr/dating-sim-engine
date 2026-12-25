@@ -1,0 +1,93 @@
+{
+  "rules": [
+    {
+      "id": "social.jealousy",
+      "trigger": "conversation.choice",
+      "priority": 100,
+      "scope": "nearby",
+      "condition": {
+        "op": "all",
+        "conditions": [
+          {
+            "op": "tags",
+            "entity": "$nearby",
+            "all_tags": [
+              "JEALOUS"
+            ]
+          },
+          {
+            "op": "tags",
+            "entity": "$activity",
+            "all_tags": [
+              "FLIRTING"
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "op": "grant_tag",
+          "entity": "$nearby",
+          "tag": "ANGRY",
+          "duration": 30
+        }
+      ]
+    },
+    {
+      "id": "social.interrupt",
+      "trigger": "tag.added",
+      "priority": 100,
+      "scope": "context",
+      "condition": {
+        "op": "all",
+        "conditions": [
+          {
+            "op": "tags",
+            "entity": "$entity",
+            "all_tags": [
+              "ANGRY"
+            ]
+          },
+          {
+            "op": "tags",
+            "entity": "$activity",
+            "all_tags": [
+              "FLIRTING"
+            ]
+          }
+        ]
+      },
+      "effects": [
+        {
+          "op": "interrupt",
+          "actor": "$entity",
+          "target": "$player",
+          "activity": "$activity",
+          "kind": "confrontation",
+          "policy": "suspend"
+        }
+      ]
+    },
+    {
+      "id": "social.confrontation",
+      "trigger": "activity.interrupted",
+      "priority": 10,
+      "scope": "context",
+      "condition": {
+        "op": "tags",
+        "entity": "$actor",
+        "all_tags": [
+          "ANGRY"
+        ]
+      },
+      "effects": [
+        {
+          "op": "action",
+          "actor": "$actor",
+          "target": "$target",
+          "capability": "social.slap"
+        }
+      ]
+    }
+  ]
+}

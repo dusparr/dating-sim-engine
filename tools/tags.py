@@ -16,6 +16,11 @@ class Tags:
         identifier(entity)
         if entity in self._entities or len(self._entities)>=20000: raise ValueError("entity limit or duplicate")
         self._entities[entity]={}
+    def unregister(self,entity):
+        for tag,sources in list(self._entities[entity].items()):
+            for owner in list(sources):
+                self.revoke(entity,tag,owner)
+        del self._entities[entity]
     def grant(self,entity,tag,owner,expires=None):
         identifier(owner);tag_name(tag)
         if expires is not None and (type(expires) is not int or not self.now<expires<=10**12): raise ValueError("expiry")

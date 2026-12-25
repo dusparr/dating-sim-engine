@@ -1,0 +1,24 @@
+{
+  "locations": [
+    {
+      "id": "city.school",
+      "world": "town",
+      "tags": ["SCHOOL", "PUBLIC"],
+      "allow_ambient": true,
+      "capacity": 10,
+      "required_character_tags": [],
+      "excluded_character_tags": []
+    },
+    {
+      "id": "city.cafe",
+      "world": "town",
+      "tags": ["CAFE", "PUBLIC"],
+      "allow_ambient": true,
+      "capacity": 10,
+      "required_character_tags": [],
+      "excluded_character_tags": []
+    }
+  ],
+  "characters": [],
+  "rules": []
+}

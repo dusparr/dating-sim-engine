@@ -1,0 +1,389 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "includes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.json$",
+        "maxLength": 240
+      },
+      "maxItems": 32,
+      "minItems": 0
+    },
+    "locations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "world": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64,
+            "minItems": 0
+          },
+          "allow_ambient": {
+            "type": "boolean"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 512
+          },
+          "required_character_tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64,
+            "minItems": 0
+          },
+          "excluded_character_tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64,
+            "minItems": 0
+          }
+        },
+        "required": [
+          "id",
+          "world",
+          "tags",
+          "allow_ambient",
+          "capacity",
+          "required_character_tags",
+          "excluded_character_tags"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 256,
+      "minItems": 0
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "world": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64,
+            "minItems": 0
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1440
+                },
+                "priority": {
+                  "type": "integer",
+                  "minimum": -1000,
+                  "maximum": 1000
+                },
+                "selector": {
+                  "type": "object",
+                  "properties": {
+                    "location": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "all_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                      },
+                      "maxItems": 64,
+                      "minItems": 0
+                    },
+                    "any_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                      },
+                      "maxItems": 64,
+                      "minItems": 0
+                    },
+                    "exclude_tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                      },
+                      "maxItems": 64,
+                      "minItems": 0
+                    },
+                    "allow_all": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false,
+                  "anyOf": [
+                    {
+                      "required": [
+                        "location"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "all_tags"
+                      ],
+                      "properties": {
+                        "all_tags": {
+                          "minItems": 1
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "any_tags"
+                      ],
+                      "properties": {
+                        "any_tags": {
+                          "minItems": 1
+                        }
+                      }
+                    },
+                    {
+                      "required": [
+                        "allow_all"
+                      ],
+                      "properties": {
+                        "allow_all": {
+                          "const": true
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "priority",
+                "selector"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 32,
+            "minItems": 0
+          }
+        },
+        "required": [
+          "id",
+          "world",
+          "tags",
+          "schedule"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 256,
+      "minItems": 0
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "trigger": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "scope": {
+            "enum": [
+              "context",
+              "nearby"
+            ]
+          },
+          "condition": {
+            "$ref": "conditions.schema.json"
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "grant_tag"
+                    },
+                    "entity": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+                    },
+                    "tag": {
+                      "type": "string",
+                      "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                    },
+                    "duration": {
+                      "anyOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 525600
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "entity",
+                    "tag",
+                    "duration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "revoke_tag"
+                    },
+                    "entity": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+                    },
+                    "tag": {
+                      "type": "string",
+                      "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "entity",
+                    "tag"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "interrupt"
+                    },
+                    "actor": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+                    },
+                    "target": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+                    },
+                    "activity": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+                    },
+                    "kind": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "policy": {
+                      "enum": [
+                        "suspend",
+                        "replace"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "actor",
+                    "target",
+                    "activity",
+                    "kind",
+                    "policy"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "const": "action"
+                    },
+                    "actor": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+                    },
+                    "target": {
+                      "type": "string",
+                      "pattern": "^(?:[a-z][a-z0-9_.]{0,127}|\\$[a-z][a-z0-9_]{0,63})$"
+                    },
+                    "capability": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "actor",
+                    "target",
+                    "capability"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 0
+          }
+        },
+        "required": [
+          "id",
+          "trigger",
+          "priority",
+          "scope",
+          "condition",
+          "effects"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 128,
+      "minItems": 0
+    }
+  },
+  "required": [],
+  "additionalProperties": false
+}
