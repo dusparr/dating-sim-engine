@@ -1,0 +1,30 @@
+# Declarative scripting reference (prototype v0.1)
+This reference describes tools/mechanics.py, not a released runtime. Mods supply JSON data, never Python or native code. The interpreter receives an initial state object and an array of actions and returns a new state. It does not load files, invoke external commands, access network resources, or expose arbitrary functions.
+
+## State
+Keys match ^[a-z][a-z0-9_.]{0,127}$; values are integers from -1000000000 to 1000000000 inclusive. Booleans are not integers. Missing keys read as zero. At most 4096 keys. Use namespaced keys such as example.npc.affection by convention; ownership is not yet enforced.
+
+## Instructions
+Each instruction is an object with exactly the listed fields.
+- set: op, key, value. Assign integer value.
+- add: op, key, value. Add integer value to current value (zero if absent).
+- if_ge: op, key, value, then, else. Compare current value >= value; execute the selected array. Both arrays must be present in authored content.
+Actions execute in order. Default budget 1024 executed instructions, maximum nesting depth 16 (root depth zero). Overflow, unsupported operations or invalid executed instructions fail the event; original state remains unchanged. The current prototype does not validate inactive branches, so authors must validate the entire tree separately.
+
+## Example
+Initial state: {"example.npc.affection":4}
+Actions:
+```json
+[
+  {"op":"add","key":"example.npc.affection","value":2},
+  {"op":"if_ge","key":"example.npc.affection","value":5,
+   "then":[{"op":"set","key":"example.npc.route","value":1}],
+   "else":[]}
+]
+```
+Expected state: {"example.npc.affection":6,"example.npc.route":1}
+
+## Unsupported
+Dialogue, UI, event registration, strings as state values, entity references, random numbers, timers, loops, functions, variable operands, arithmetic expressions, cross-mod permissions and persistence are not implemented. Do not invent syntax for them. No eval, shell, network, filesystem, imports or executable scripts. This is not a complete security boundary or stable API.
+
+See actions.schema.json for machine-readable structure and LLM_AUTHORING.md for generation instructions.
