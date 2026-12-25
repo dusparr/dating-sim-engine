@@ -1,0 +1,10 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS catalogs(id INTEGER PRIMARY KEY, repository_id TEXT NOT NULL, commit_sha TEXT NOT NULL, path TEXT NOT NULL, UNIQUE(repository_id,commit_sha,path));
+CREATE TABLE IF NOT EXISTS catalog_edges(parent_id INTEGER REFERENCES catalogs(id),child_id INTEGER REFERENCES catalogs(id),PRIMARY KEY(parent_id,child_id));
+CREATE TABLE IF NOT EXISTS mods(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS versions(mod_id TEXT REFERENCES mods(id),version TEXT,sha256 TEXT NOT NULL,PRIMARY KEY(mod_id,version,sha256));
+CREATE TABLE IF NOT EXISTS dependencies(mod_id TEXT,version TEXT,sha256 TEXT,target TEXT,constraint_text TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('required','optional','conflict','capability')),FOREIGN KEY(mod_id,version,sha256) REFERENCES versions(mod_id,version,sha256));
+CREATE INDEX IF NOT EXISTS dependency_target ON dependencies(target);
+CREATE TABLE IF NOT EXISTS origins(mod_id TEXT,version TEXT,sha256 TEXT,provider TEXT,locator TEXT,PRIMARY KEY(mod_id,version,sha256,provider,locator),FOREIGN KEY(mod_id,version,sha256) REFERENCES versions(mod_id,version,sha256));
+CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS profile_mods(profile_id TEXT REFERENCES profiles(id),mod_id TEXT,version TEXT,sha256 TEXT,PRIMARY KEY(profile_id,mod_id),FOREIGN KEY(mod_id,version,sha256) REFERENCES versions(mod_id,version,sha256));
