@@ -14,3 +14,23 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(s.dispatch("conversation.choice",ctx,lambda *_:True)["interruption"],"social.anger")
         self.assertIn("talk",s.activities.suspended)
         self.assertEqual(next(iter(s.activities.active.values())).kind,"confrontation")
+
+    def test_followup_uses_exact_accepted_replacement(self):
+        rule = dict(id="social.anger", trigger="conversation.choice", priority=100,
+                    condition={"op":"tags","entity":"$nearby","all_tags":["ANGRY"]},
+                    kind="confrontation",policy="suspend")
+        follow = dict(id="social.followup", trigger="activity.interrupted", priority=0,
+                      condition={"op":"tags","entity":"$activity","all_tags":["EXPECTED"]},
+                      actions=[{"op":"set","key":"social.followed","value":1}])
+        s = Simulation([follow], [rule])
+        s.tags.register("reaction.0.0"); s.tags.grant("reaction.0.0","EXPECTED","fixture")
+        s.tags.register("npc.rin"); s.tags.grant("npc.rin","ANGRY","mood")
+        s.activities.start(Activity("reaction.0.99","unrelated",("npc.unrelated",)))
+        s.activities.start(Activity("talk","conversation",("player","npc.other")))
+        trace = s.dispatch_chain("conversation.choice",
+                                  {"nearby":"npc.rin","player":"player","activity":"talk"},
+                                  lambda *_: True)
+        self.assertEqual(trace[0]["replacement"], "reaction.0.0")
+        self.assertEqual(trace[1]["event"], "activity.interrupted")
+        self.assertIn("reaction.0.99", s.activities.active)
+        self.assertEqual(s.state["social.followed"], 1)
