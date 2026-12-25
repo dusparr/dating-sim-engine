@@ -9,7 +9,7 @@ Each instruction is an object with exactly the listed fields.
 - set: op, key, value. Assign integer value.
 - add: op, key, value. Add integer value to current value (zero if absent).
 - if_ge: op, key, value, then, else. Compare current value >= value; execute the selected array. Both arrays must be present in authored content.
-Actions execute in order. Default budget 1024 executed instructions, maximum nesting depth 16 (root depth zero). Overflow, unsupported operations or invalid executed instructions fail the event; original state remains unchanged. The current prototype does not validate inactive branches, so authors must validate the entire tree separately.
+Actions execute in order. Default budget 1024 executed instructions, maximum nesting depth 16 (root depth zero). Overflow, unsupported operations or invalid executed instructions fail the event; original state remains unchanged. All branches are validated before execution. The static budget counts instructions in both branches; the default maximum is 1024 total. Validate an action file locally with `python -m tools.script_check path.json` (1 MiB limit, duplicate JSON keys rejected).
 
 ## Example
 Initial state: {"example.npc.affection":4}
