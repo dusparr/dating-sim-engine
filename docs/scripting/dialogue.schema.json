@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "array",
+  "maxItems": 256,
+  "items": {
+    "type": "object",
+    "required": [
+      "id",
+      "text",
+      "choices"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "$ref": "actions.schema.json#/$defs/key"
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "choices": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "text",
+            "requires",
+            "actions",
+            "next"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "actions.schema.json#/$defs/key"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "requires": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key",
+                  "min"
+                ],
+                "properties": {
+                  "key": {
+                    "$ref": "actions.schema.json#/$defs/key"
+                  },
+                  "min": {
+                    "$ref": "actions.schema.json#/$defs/value"
+                  }
+                }
+              }
+            },
+            "actions": {
+              "$ref": "actions.schema.json"
+            },
+            "next": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "actions.schema.json#/$defs/key"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
