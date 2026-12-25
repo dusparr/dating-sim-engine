@@ -1,0 +1,3 @@
+# Repository instructions
+No hosted or self-hosted runners, GitHub Actions workflows, artifacts, binary uploads or paid infrastructure until explicitly authorized. Local tests permitted; report actual results.
+For mod scripting consult docs/scripting/README.md, docs/scripting/LLM_AUTHORING.md and docs/scripting/actions.schema.json. Mods are data only. Keep documentation, schemas, examples and interpreter semantics synchronized. Never expose arbitrary code execution, filesystem or network primitives to mods. Distinguish implemented features from plans and do not claim security guarantees or unexecuted test results.
