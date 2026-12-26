@@ -125,6 +125,6 @@ def game_from_pack(path,start,seed=0):
                     if prefix+name not in p.entries:raise ValueError("missing presentation image")
         resolved=resolve(manifests,{m["id"]:m["version"] for m in manifests})
         if set(resolved)!=seen:raise ValueError("profile dependencies")
-    # No implicit grants of cross-mod action or tag privileges; host policy is deny by default.
+    # All loaded mods share validated game-state permissions. External storage is disabled until authorized by the host.
     return Game(definitions,documents,start,seed=seed,profile_identity=hash_file(path),
         dependencies={m["id"]:[d["id"] for d in m["dependencies"]] for m in manifests})

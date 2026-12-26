@@ -3,6 +3,8 @@ from hashlib import sha256
 from tools.life_data import value,number
 from tools.safe_script import ScriptError,invoke_export,scalar_int,atom,MAX_LIST
 from tools.tags import identifier,tag_name
+from tools.mod_storage import snapshot,stored_value
+from tools.safe_script import key
 
 class LifeAPI:
     def __init__(self, game, owner, session):
@@ -16,18 +18,18 @@ class LifeAPI:
             "get_stat","set_stat","add_stat","get_relation","set_relation","add_relation",
             "item_count","add_item","transfer_item","inventory","characters_at",
             "find_characters","location_of","game_tick","call_export","random_int",
-            "game_get","game_set","game_finish")}
+            "game_get","game_set","game_finish","vault_enabled","vault_read","vault_write","vault_delete")}
 
     def character(self,c,write=False):
         identifier(c)
         if c not in self.g.world.characters:raise ScriptError("unknown character")
-        if write and c not in (self.g.player,self.s["partner"]):raise ScriptError("character write denied")
+        if write and not self.g.world.shared_writes and c not in (self.g.player,self.s["partner"]):raise ScriptError("character write denied")
         return c
 
     def spec(self,kind,d,write=False):
         identifier(d)
         if d not in self.g.data[kind]:raise ScriptError("unknown definition")
-        if write and self.g.owners[d]!=self.owner:raise ScriptError("definition write denied")
+        if write and not self.g.world.shared_writes and self.g.owners[d]!=self.owner:raise ScriptError("definition write denied")
         return self.g.data[kind][d]
 
     def get_stat(self,m,c,d):
@@ -148,6 +150,30 @@ class LifeAPI:
         if mini["result"] is not None:raise ScriptError("minigame already finished")
         mini["result"]=result
         return result
+
+    def vault_enabled(self,m):
+        return self.g.vault_data is not None
+
+    def _vault(self):
+        if self.g.vault_data is None:raise ScriptError("player has not authorized a mod data folder")
+        return self.g.vault_data
+
+    def vault_read(self,m,k,default=False):
+        k=key(k);data=self._vault()
+        return stored_value(data[k]) if k in data else stored_value(default)
+
+    def vault_write(self,m,k,v):
+        data=self._vault();k=key(k)
+        candidate=dict(data)
+        candidate[k]=stored_value(v)
+        # Serialization work and total storage are bounded independently of script loops.
+        m.fuel.spend(32+len(candidate))
+        self.g.vault_data=snapshot(candidate)
+        return stored_value(v)
+
+    def vault_delete(self,m,k):
+        data=self._vault();k=key(k)
+        return data.pop(k,None) is not None
 
     def flush(self):
         for (a,b,d),(entity,old) in sorted(self.changed.items()):

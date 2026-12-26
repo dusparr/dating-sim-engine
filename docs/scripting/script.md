@@ -17,7 +17,7 @@ In a dialogue choice, add an optional JSON string named `script`. Keep the exist
 }
 ~~~
 
-The script increases example.training by 12. The host must identify the author as the owner of example.training. The plain script API uses the existing integer dictionary. The life host separately supports typed stats, directed relationships, inventory, character queries, pure exports, deterministic randomness and minigames in life activity hooks; see [life_api.md](life_api.md).
+The script increases example.training by 12. In the playable Game, example must be an installed mod namespace; all enabled mods may modify that key. The plain script API uses the existing integer dictionary. The life host separately supports typed stats, directed relationships, inventory, character queries, pure exports, deterministic randomness and minigames in life activity hooks; see [life_api.md](life_api.md).
 
 ## Implemented syntax
 
@@ -27,14 +27,14 @@ The script increases example.training by 12. The host must identify the author a
 - Integer +, -, *, //, %, unary +/-; + also concatenates strings. No exponentiation or collection replication. Errors on overflow/division by zero. Comparisons ==, !=, <, <=, >, >=, in, not in. Ordered comparisons require compatible integers or strings; equality is type-sensitive at the top level. Membership and nested scalar comparisons use bounded collection values. and/or short-circuit and return operands as in Python; not returns bool.
 - if/elif/else; for over list, string, map keys or range; while, break, continue, pass. No loop else, comprehension, generator, exception handling or async.
 - Top-level def with zero to eight positional parameters. No decorators, annotations, default arguments, nested functions or first-class functions. Functions have isolated locals, do not capture top-level variables; pass values explicitly. return returns a value, and an omitted return returns False. Calls may recurse but are bounded.
-- Comments and indentation follow Python syntax. Unknown nodes, calls and statements are rejected even in hidden branches. Runtime type/ownership errors roll back the whole enclosing host action.
+- Comments and indentation follow Python syntax. Unknown nodes, calls and statements are rejected even in hidden branches. Runtime type, reference or permission errors roll back the whole enclosing host action.
 
 ## Builtins
 
 | Function | Behavior |
 |---|---|
 | get(key) | Read integer game state, zero if absent. Foreign reads permitted. |
-| set_state(key, value) | Set integer state; host must approve owner. Returns new value. |
+| set_state(key, value) | Set integer state in a loaded mod namespace; host checks policy. Returns new value. |
 | add_state(key, delta) | Add integer delta; same permission; returns new value. |
 | context(name) | Read an available trusted host context scalar. No dollar prefix; unavailable keys fail. |
 | has_tag(entity_id, tag) | Query effective tag on a world entity, false if absent. Requires world host. |
@@ -44,7 +44,7 @@ The script increases example.training by 12. The host must identify the author a
 | append(list, scalar) | Return new list with value appended. |
 | put(map, string_key, scalar) | Return new map with updated key. |
 
-There is no generic call-by-name, reflection, class construction, mutable shared object, or access to the host's object model. Builtins are explicitly dispatched in tools/safe_script.py. Only the host supplies the owner check and context. Without an owner check, writes fail. World uses the longest installed namespace; event registry supports an optional trusted owner_of function. Authors cannot grant themselves privileges.
+There is no generic call-by-name, reflection, class construction, mutable shared object, or access to the host's object model. Builtins are explicitly dispatched in tools/safe_script.py. Only the host supplies the state write check and context. Without a host check, writes fail. Playable Game uses a uniform policy: any installed mod namespace is writable by any enabled mod, with host/runtime namespaces reserved. The standalone World and EventRegistry retain optional historical owner-restricted policies. Authors cannot grant themselves filesystem privileges. See mod_storage.md.
 
 ## Dialogue control flow
 
@@ -58,6 +58,6 @@ These are logical limits, not a proven OS sandbox. The trusted host still handle
 
 ## Planned; do not author against yet
 
-Stateful cross-mod services, event/conversation call and return with a bounded continuation stack, richer collection types, richer native minigame layouts and real-time inputs, migration and version negotiation. Pure exports and bounded turn-based life minigames are implemented in the separate life API. All must use explicit game capabilities, not host runtime access. No automatic filesystem, sockets, generic HTTP, executable loading, or native FFI on the roadmap.
+Stateful cross-mod services, event/conversation call and return with a bounded continuation stack, richer collection types, richer native minigame layouts and real-time inputs, migration and version negotiation. Pure exports and bounded turn-based life minigames are implemented in the separate life API. All must use explicit game capabilities, not host runtime access. No raw filesystem, sockets, generic HTTP, executable loading, or native FFI on the roadmap. Opt-in engine-managed JSON storage is documented in mod_storage.md.
 
 Validate the embedded source locally using `validate_script` in tools/safe_script.py or run the tests. JSON Schema validates the surrounding JSON and string size; it cannot validate script syntax or authority. Use [LLM_AUTHORING.md](LLM_AUTHORING.md) when generating mods.

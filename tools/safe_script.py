@@ -22,7 +22,7 @@ BUILTINS = PURE_BUILTINS | {"get", "set_state", "add_state", "has_tag", "context
 LIFE_BUILTINS = frozenset(("get_stat", "set_stat", "add_stat", "get_relation", "set_relation",
     "add_relation", "item_count", "add_item", "transfer_item", "inventory", "characters_at",
     "find_characters", "location_of", "game_tick", "call_export", "random_int",
-    "game_get", "game_set", "game_finish"))
+    "game_get", "game_set", "game_finish", "vault_enabled", "vault_read", "vault_write", "vault_delete"))
 BINOPS = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 CMPOPS = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
 

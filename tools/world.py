@@ -16,11 +16,13 @@ class World:
     MAX_EVENTS = 32
     MAX_WORK = 65536
 
-    def __init__(self, definitions, *, seed=0, tag_permissions=(), action_permissions=(), interruption_permissions=()):
+    def __init__(self, definitions, *, seed=0, tag_permissions=(), action_permissions=(), interruption_permissions=(), shared_writes=False):
         # Trusted caller binds package identity to definitions and permissions.
         if not isinstance(definitions, dict) or len(definitions) > 128 or type(seed) is not int:
             raise ValueError("world budget")
         self.seed = seed
+        if type(shared_writes) is not bool: raise ValueError("shared write policy")
+        self.shared_writes = shared_writes
         self.mod_ids = frozenset(definitions)
         self.tags = Tags()
         self.activities = Activities()
@@ -58,6 +60,10 @@ class World:
 
     def _owner_of(self, identifier):
         return max((owner for owner in self.mod_ids if identifier.startswith(owner + ".")), key=len, default=None)
+
+    def can_write_state(self, key, owner):
+        resolved = self._owner_of(key)
+        return resolved is not None if self.shared_writes else resolved == owner
 
     def _define(self, owner, kind, entity):
         common = {"id", "world", "tags"}
@@ -122,7 +128,7 @@ class World:
         # Author identity is supplied by host. Read state across mods, write only owned keys.
         def writes(actions):
             for a in actions:
-                if a["op"] in ("set", "add") and self._owner_of(a["key"]) != owner:
+                if a["op"] in ("set", "add") and not self.can_write_state(a["key"],owner):
                     raise ValueError("dialogue state ownership")
                 if a["op"] == "if_ge":
                     writes(a["then"]); writes(a["else"])
@@ -147,7 +153,7 @@ class World:
             session = w.conversations[activity]
             context = dict(session["context"],player=session["player"],activity=activity)
             node, state = session["dialogue"].choose(session["node"], choice, w.state, w.tags, context,
-                can_write=lambda key: w._owner_of(key)==session["owner"])
+                can_write=lambda key: w.can_write_state(key,session["owner"]))
             session["node"] = node
             w.state = state
             trace = w._process([("conversation.choice", context)])
@@ -226,14 +232,18 @@ class World:
                 record["rules"].append(rule["id"])
                 if "script" in rule:
                     self.state = run_script(rule["script"], self.state, tags=self.tags, context=ctx,
-                        can_write=lambda key: self._owner_of(key)==owner, fuel=script_fuel)
+                        can_write=lambda key: self.can_write_state(key,owner), fuel=script_fuel)
                     record.setdefault("scripts", []).append(rule["id"])
                 for effect in rule["effects"]:
                     spend()
                     op = effect["op"]
                     if op in ("grant_tag", "revoke_tag"):
                         entity = binding(effect["entity"], ctx)
-                        if entity not in self.owners or not (self.owners[entity] == owner or (owner, entity, effect["tag"]) in self.tag_permissions):
+                        if self.shared_writes:
+                            allowed = entity in self.tags._entities
+                        else:
+                            allowed = entity in self.owners and (self.owners[entity] == owner or (owner, entity, effect["tag"]) in self.tag_permissions)
+                        if not allowed:
                             continue
                         tag = effect["tag"]
                         if op == "grant_tag":
@@ -250,7 +260,7 @@ class World:
                         if op == "action":
                             cap = effect["capability"]
                             key = (rule["id"], actor, target, cap)
-                            if (owner, actor, cap) not in self.action_permissions or key in performed:
+                            if (not self.shared_writes and (owner, actor, cap) not in self.action_permissions) or key in performed:
                                 continue
                             performed.add(key)
                             record["actions"].append({"actor": actor, "target": target, "capability": cap})
@@ -258,7 +268,7 @@ class World:
                         else:
                             activity = binding(effect["activity"], ctx)
                             old = self.activities.active.get(activity)
-                            if old is None or actor in old.participants or target not in old.participants or (owner, actor, effect["kind"]) not in self.interruption_permissions:
+                            if old is None or actor in old.participants or target not in old.participants or (not self.shared_writes and (owner, actor, effect["kind"]) not in self.interruption_permissions):
                                 continue
                             if len(requests) >= 128: raise ValueError("interrupt budget")
                             self.serial += 1

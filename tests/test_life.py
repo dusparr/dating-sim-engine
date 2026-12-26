@@ -102,7 +102,7 @@ class LifeTests(unittest.TestCase):
         raw=b"\x89PNG\r\n\x1a\n"+b"\x00\x00\x00\rIHDR"+(4096).to_bytes(4,"big")+(4096).to_bytes(4,"big")+b"\0"*12
         pack({"mods/sample.people/assets/test.png":raw},p)
         with self.assertRaisesRegex(ValueError,"dimensions"):png_bytes(p,"sample.people","assets/test.png")
-    def test_unauthorized_effect_rejected(self):
+    def test_cross_mod_effect_allowed(self):
         from tools.world_loader import load_directory
         from tools.life_data import GROUPS
         ds={};ls={}
@@ -110,4 +110,7 @@ class LifeTests(unittest.TestCase):
             owner="sample."+name;ds[owner]=load_directory(ROOT/name);ls[owner]=load_directory(ROOT/name,"life.json",GROUPS)
         ls["sample.people"]["stats"].append(dict(id="sample.people.protected",name="Protected",type="int",default=0,min=0,max=100))
         ls["sample.social"]["activities"][0]["effects"].append(dict(kind="stat",id="sample.people.protected",actor="player",op="set",value=10))
-        with self.assertRaisesRegex(ValueError,"namespace"):Game(ds,ls,START)
+        g=Game(ds,ls,START)
+        g.command("travel",route="sample.town.station_campus");g.command("start",activity=CHAT,partner=A)
+        g.command("choose",choice="kind");g.command("choose",choice="leave")
+        self.assertEqual(g.stat(P,"sample.people.protected"),10)

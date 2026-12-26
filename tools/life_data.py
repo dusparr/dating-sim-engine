@@ -93,7 +93,7 @@ def read_content(world,documents):
         owner=owners[d["id"]]
         def own(acts):
             for a in acts:
-                if a["op"] in ("set","add") and world._owner_of(a["key"])!=owner:raise ValueError("dialogue write owner")
+                if a["op"] in ("set","add") and not world.can_write_state(a["key"],owner):raise ValueError("dialogue write owner")
                 if a["op"]=="if_ge":own(a["then"]);own(a["else"])
         for node in d["nodes"]:
             for c in node["choices"]:own(c["actions"])
@@ -116,7 +116,7 @@ def read_content(world,documents):
             fields(e,("kind","id","actor","op","value")+ (("target",) if kind=="relationship" else ()))
             if e["actor"] not in ("player","partner") or (kind=="relationship" and (e["target"] not in ("player","partner") or e["target"]==e["actor"])):raise ValueError("role")
             spec=specs[e["id"]]
-            if not requirement and owners[e["id"]]!=owners[a["id"]]:raise ValueError("effect namespace")
+            if not requirement and not world.shared_writes and owners[e["id"]]!=owners[a["id"]]:raise ValueError("effect namespace")
             if requirement:
                 if e["op"] not in ("eq","ge","le"):raise ValueError("comparison")
                 if e["op"]!="eq" and kind=="stat" and spec["type"]!="int":raise ValueError("numeric comparison")

@@ -7,12 +7,14 @@ from tools.local_manager import Manager,game_from_pack
 from tools.life_demo import reference,START
 from tools.life_save import save,restore
 from tools.media import png_bytes
+from tools.mod_storage import DataVault,same_snapshot
 
 BG="#182331";PANEL="#233344";TEXT="#f4f2ea";MUTED="#b8c7d4";ACCENT="#e5ad7c"
 
 class App:
     def __init__(self,root,manager):
         self.root=root;self.manager=manager;self.game=None
+        self.vault=None;self.game_vault=None;self.vault_expected=None
         root.title("Harbor Days • Dating Sim Engine");root.geometry("1080x740");root.minsize(860,620);root.configure(bg=BG)
         self.style=ttk.Style(root);self.style.theme_use("clam")
         self.style.configure("TButton",font=("TkDefaultFont",11),padding=8,background=PANEL,foreground=TEXT)
@@ -24,6 +26,7 @@ class App:
         ttk.Button(self.header,text="Mod library",command=lambda:self.guard(self.menu)).pack(side="right",padx=4)
         ttk.Button(self.header,text="Save",command=lambda:self.guard(self.save)).pack(side="right",padx=4)
         ttk.Button(self.header,text="Load",command=lambda:self.guard(self.load)).pack(side="right",padx=4)
+        ttk.Button(self.header,text="Write mod data",command=lambda:self.guard(self.sync_vault)).pack(side="right",padx=4)
         self.body=tk.Frame(root,bg=BG,padx=24,pady=8);self.body.pack(fill="both",expand=True)
         self.status=tk.StringVar(value="Install the reference game or select a local mod collection.")
         self.label(root,textvariable=self.status,size=10,fg=MUTED).pack(fill="x",padx=24,pady=(3,12))
@@ -44,6 +47,10 @@ class App:
         row=tk.Frame(self.body,bg=BG);row.pack(fill="x",pady=14)
         for text,cmd in [("Install reference game",self.install_reference),("Continue active profile",self.continue_profile),("Import .dsmod",self.import_mod),("Import source folder",self.import_dir)]:
             ttk.Button(row,text=text,command=lambda f=cmd:self.guard(f)).pack(side="left",padx=(0,8))
+        storage=tk.Frame(self.body,bg=BG);storage.pack(fill="x",pady=(0,10))
+        ttk.Button(storage,text="Allow data folder",command=lambda:self.guard(self.select_vault)).pack(side="left",padx=(0,8))
+        ttk.Button(storage,text="Revoke folder access",command=lambda:self.guard(self.revoke_vault)).pack(side="left",padx=(0,8))
+        self.label(storage,"Next session: "+(str(self.vault.folder) if self.vault else "storage disabled"),size=10,fg=MUTED,wraplength=440).pack(side="left")
         self.label(self.body,"Installed packages",size=15,bold=True).pack(anchor="w")
         items=self.manager.installed()
         self.mod_list=tk.Listbox(self.body,selectmode="multiple",bg=PANEL,fg=TEXT,height=10,selectbackground="#4d6a82",font=("TkDefaultFont",12),exportselection=False)
@@ -57,8 +64,34 @@ class App:
         ttk.Button(self.body,text="Activate selected collection",command=lambda:self.guard(self.activate)).pack(anchor="w",pady=5)
         if self.game is not None:ttk.Button(self.body,text="Return to current game",command=self.render).pack(anchor="w")
         ttk.Checkbutton(self.body,text="Decode trusted PNG portraits/backgrounds (optional; disabled for untrusted packs)",variable=self.images).pack(anchor="w",pady=10)
-    def install_reference(self):self.game=reference(self.manager);self.render()
-    def continue_profile(self):self.game=self.manager.load();self.render()
+    def select_vault(self):
+        folder=filedialog.askdirectory(title="Choose a dedicated mod data folder",mustexist=True)
+        if not folder:return
+        if not messagebox.askyesno("Allow shared mod storage",
+            "All enabled mods can read and change the engine's shared data file in this folder. They cannot access other files. Use a dedicated folder; do not store secrets in mod data. Access applies to new sessions and authorized save loads. Allow?"):
+            return
+        selected=DataVault(folder);selected.read()
+        self.vault=selected;self.menu()
+    def revoke_vault(self):
+        if self.game_vault is not None:
+            if not messagebox.askyesno("Revoke folder access","End the current authorized session and discard unsaved progress? Save first if needed."):
+                return
+            self.game=None
+        self.vault=None;self.game_vault=None;self.vault_expected=None
+        self.menu()
+    def begin(self,factory):
+        expected=self.vault.read() if self.vault else None
+        game=factory()
+        if self.vault:game.enable_vault(expected)
+        self.game=game;self.game_vault=self.vault;self.vault_expected=expected
+        self.render()
+    def sync_vault(self):
+        if self.game is None or self.game_vault is None or self.game.vault_data is None:
+            raise ValueError("no authorized mod data folder for this session")
+        self.vault_expected=self.game_vault.write(self.game.vault_data,expected=self.vault_expected)
+        self.status.set("Mod data written to the authorized folder.")
+    def install_reference(self):self.begin(lambda:reference(self.manager))
+    def continue_profile(self):self.begin(self.manager.load)
     def import_mod(self):
         path=filedialog.askopenfilename(filetypes=[("Dating sim mods","*.dsmod")])
         if path:self.manager.install(path);self.menu()
@@ -69,7 +102,7 @@ class App:
         chosen=[self.mods[i] for i in self.mod_list.curselection()]
         roots={m["id"]:m["version"] for m in chosen}
         if len(roots)!=len(chosen) or not roots:raise ValueError("select one version per mod")
-        self.game=self.manager.activate(roots,self.start.get());self.render()
+        self.begin(lambda:self.manager.activate(roots,self.start.get()))
     def save(self):
         if not self.game:raise ValueError("no game")
         p=filedialog.asksaveasfilename(defaultextension=".json",filetypes=[("Game save","*.json")])
@@ -78,7 +111,12 @@ class App:
         p=filedialog.askopenfilename(filetypes=[("Game save","*.json")])
         if p:
             source,_=self.manager.active()
-            self.game=restore(p,lambda start,seed:game_from_pack(source,start,seed));self.render()
+            game=restore(p,lambda start,seed:game_from_pack(source,start,seed),allow_vault=self.vault is not None)
+            selected=self.vault if game.vault_data is not None else None
+            expected=selected.read() if selected else None
+            if selected and not any(same_snapshot(expected,v) for v in (game.vault_initial,game.vault_data)):
+                raise ValueError("selected vault differs from both the saved starting and resulting mod data")
+            self.game=game;self.game_vault=selected;self.vault_expected=expected;self.render()
     def command(self,op,**args):self.guard(lambda:self.game.command(op,**args),True)
     def booking(self,activity,partner):
         g=self.game
@@ -167,7 +205,7 @@ class App:
         result=g.last_minigame
         if result and not g.session and any(e["event"]=="minigame.completed" for e in g.last_trace):
             actions.append(f"{g.data['minigames'][result['id']]['name']}: {result['result']}")
-        self.status.set(" · ".join(actions) if actions else "Profile active • Data-only mods")
+        self.status.set(" · ".join(actions) if actions else ("Profile active • Mod data authorized" if self.game_vault else "Profile active • Mod data disabled"))
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("--data",default=str(Path.home()/".dating-sim-engine"));a=parser.parse_args()
     root=tk.Tk();App(root,Manager(a.data));root.mainloop()

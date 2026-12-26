@@ -7,11 +7,12 @@ from tools.life_data import read_content,value,number
 from tools.placement import candidates
 from tools.life_api import LifeAPI
 from tools.safe_script import Fuel,run_script,validate_export
+from tools.mod_storage import snapshot
 
 class Game:
     MAX_COMMANDS=1024
     def __init__(self, definitions, documents, start, *, seed=0, profile_identity="", dependencies=None, **permissions):
-        self.world=World(definitions,seed=seed,**permissions)
+        self.world=World(definitions,seed=seed,shared_writes=True,**permissions)
         self.data,self.owners=read_content(self.world,documents)
         deps=dependencies or {}
         if set(deps)-self.world.mod_ids or any(set(v)-self.world.mod_ids for v in deps.values()):raise ValueError("dependency identity")
@@ -19,11 +20,11 @@ class Game:
         self.export_programs={k:validate_export(e["source"]) for k,e in self.data["exports"].items()}
         self.start_id=start
         self.seed=seed
-        self.fingerprint=hashlib.sha256(json.dumps([definitions,documents,seed,profile_identity,{k:sorted(v) for k,v in permissions.items()},{k:sorted(v) for k,v in self.dependencies.items()}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        self.fingerprint=hashlib.sha256(json.dumps(["shared-game-writes-v1",definitions,documents,seed,profile_identity,{k:sorted(v) for k,v in permissions.items()},{k:sorted(v) for k,v in self.dependencies.items()}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
         spec=self.data["starts"][start]
         self.player=spec["player"]
         self.values={}; self.relations={};self.items={};self.appointments={};self.session=None;self.last_minigame=None
-        self.serial=0;self.journal=[];self.last_trace=[]
+        self.serial=0;self.journal=[];self.last_trace=[];self.vault_initial=None;self.vault_data=None
         self.world.positions[self.player]=spec["location"]
         self.world.advance(spec["tick"],[self.player])
         if not self._can_enter(spec["location"]):raise ValueError("ineligible starting location")
@@ -38,6 +39,10 @@ class Game:
         return self.values.get((entity,d),self.data["stats"][d]["default"])
     def relation(self,actor,target,d):
         return self.relations.get((actor,target,d),self.data["relationships"][d]["default"])
+    def enable_vault(self,data):
+        # Trusted host only, before any replay/game commands; no path is passed into Game.
+        if self.journal or self.vault_initial is not None:raise ValueError("vault authorization belongs to a fresh session")
+        self.vault_initial=snapshot(data);self.vault_data=deepcopy(self.vault_initial)
     def item_count(self,actor,item):
         return self.items.get((actor,item),0)
     def _set_item(self,actor,item,count):
@@ -52,7 +57,7 @@ class Game:
         owner=self.owners[session["activity"]]
         api=LifeAPI(self,owner,session)
         ctx=dict(self._bindings(session["partner"]),activity=session["id"],**context)
-        self.world.state=run_script(source,self.world.state,can_write=lambda k:self.world._owner_of(k)==owner,
+        self.world.state=run_script(source,self.world.state,can_write=lambda k:self.world.can_write_state(k,owner),
             tags=self.world.tags,context=ctx,fuel=self._script_fuel,capabilities=api.capabilities())
         api.flush()
     def relation_entity(self,actor,target):

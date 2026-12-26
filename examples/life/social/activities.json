@@ -200,7 +200,7 @@
       ],
       "minigame": "sample.social.ring_toss",
       "on_start": "people = characters_at(location_of(context(\"player\")), \"ADULT\")\nset_state(\"sample.social.nearby_count\", len(people))",
-      "on_complete": "if context(\"result\") == \"win\":\n    add_item(context(\"player\"), \"sample.social.practice_token\", 1)\n    add_relation(context(\"partner\"), context(\"player\"), \"sample.social.affection\", 3)"
+      "on_complete": "if context(\"result\") == \"win\":\n    add_item(context(\"player\"), \"sample.social.practice_token\", 1)\n    add_relation(context(\"partner\"), context(\"player\"), \"sample.social.affection\", 3)\n    if vault_enabled():\n        wins = vault_read(\"sample.social.festival_wins\", 0)\n        vault_write(\"sample.social.festival_wins\", wins + 1)"
     },
     {
       "id": "sample.social.gift_token",

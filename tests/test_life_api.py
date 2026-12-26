@@ -96,13 +96,18 @@ class LifeAPITests(unittest.TestCase):
         g=at_campus(ds,ls,dependencies=DEPS);g.command("start",activity=CHAT,partner=A);g.command("choose",choice="kind")
         self.assertEqual(g.stat(P,MONEY),28);self.assertIs(g.stat(P,"sample.social.met"),True)
         self.assertEqual(g.relation(A,P,AFF),7)
-    def test_foreign_dimension_and_nonparticipant_denied(self):
-        for source in (f'set_stat("{B}", "{MONEY}", 1)',f'set_stat("{P}", "sample.people.secret", 1)'):
-            ds,ls=content();ls["sample.people"]["stats"].append(dict(id="sample.people.secret",name="Secret",type="int",default=0,min=0,max=20))
-            find(ls,"activities",CHAT)["on_start"]=source
+    def test_foreign_dimension_and_nonparticipant_allowed(self):
+        ds,ls=content();ls["sample.people"]["stats"].append(dict(id="sample.people.secret",name="Secret",type="int",default=0,min=0,max=20))
+        find(ls,"activities",CHAT)["on_start"]=f'set_stat("{B}", "{MONEY}", 1)\nset_stat("{P}", "sample.people.secret", 1)'
+        g=at_campus(ds,ls,dependencies=DEPS)
+        g.command("start",activity=CHAT,partner=A)
+        self.assertEqual(g.stat(B,MONEY),1);self.assertEqual(g.stat(P,"sample.people.secret"),1)
+    def test_reserved_state_and_unknown_character_denied(self):
+        for source in ('set_state("host.secret", 1)', 'set_state("unloaded.mod.secret", 1)',f'set_stat("missing.character", "{MONEY}", 1)'):
+            ds,ls=content();find(ls,"activities",CHAT)["on_start"]=source
             g=at_campus(ds,ls,dependencies=DEPS)
-            with self.assertRaisesRegex(ValueError,"denied"):g.command("start",activity=CHAT,partner=A)
-            self.assertIsNone(g.session);self.assertEqual(g.stat(P,"sample.people.secret"),0)
+            with self.assertRaises(ValueError):g.command("start",activity=CHAT,partner=A)
+            self.assertIsNone(g.session);self.assertEqual(g.world.state,{})
     def test_transfer_overflow_rollback(self):
         ds,ls=content();find(ls,"items",ITEM)["max_stack"]=1
         a=find(ls,"activities",CHAT)

@@ -15,7 +15,7 @@ Common context keys: player, partner, relationship (the stable partner->player t
 
 ## Capability table
 
-All IDs are exact strings. Read game data across mod boundaries. Writes require both: the current activity owner owns the definition; and affected characters are the player or current partner. Neither a dependency nor a shared tag grants write authority. Script-created raw integer state keys retain the longest-installed-namespace check.
+All IDs are exact strings. In the playable Game every enabled mod has the same read/write capabilities for any existing character and loaded stat, relationship and item definition. Integer-state keys must belong to an installed mod namespace, but need not belong to the caller. Host/runtime keys remain reserved. Definition identity and export dependency rules still apply. See [mod_storage.md](mod_storage.md) for the uniform policy and player-approved persistence.
 
 | Function | Returns / semantics |
 |---|---|
@@ -24,10 +24,10 @@ All IDs are exact strings. Read game data across mod boundaries. Writes require 
 | add_stat(actor, stat_id, delta) | Integer-only update, must fit definition bounds. |
 | get_relation(actor, target, dimension) | Directed integer; actor != target. |
 | set_relation(actor, target, dimension, value) | Sets and clamps to relationship bounds, updates derived tags. |
-| add_relation(actor, target, dimension, delta) | Adds and clamps. Both actors must participate for writes. |
+| add_relation(actor, target, dimension, delta) | Adds and clamps; any existing distinct characters may be modified. |
 | item_count(actor, item_id) | Nonnegative integer; absent item = 0. |
 | add_item(actor, item_id, delta) | Adds signed integer; rejects underflow/overflow, removes zero stack. |
-| transfer_item(source, target, item_id, count) | Positive count; atomic transfer between participants; returns destination count. |
+| transfer_item(source, target, item_id, count) | Positive count; atomic transfer between distinct existing characters; returns destination count. |
 | inventory(actor) | Flat map of owned item IDs -> positive counts. Fails if more than 256 distinct items; use item_count for large inventories. |
 | location_of(actor) | Current location ID, or empty string if offscreen. |
 | characters_at(location_id, tag [, offset]) | Sorted matching character IDs at location. Tag is required; up to 256 results per page; offset 0..512. |
@@ -36,7 +36,7 @@ All IDs are exact strings. Read game data across mod boundaries. Writes require 
 | random_int(lo, hi) | Deterministic inclusive integer; seed/session/draw-based, max 4096 draws per activity. Not cryptographic randomness. |
 | call_export(export_id, arg, ...) | Calls a pure exported function, see below. At most seven positional arguments after the ID. |
 
-Queries are metered by scanned record count. Read calls do not expose host objects. Relationship changes use the shared tags and queue up to 32 distinct relationship notifications per hook, coalesced by actor/target/dimension and dispatched after the hook completes. Declarative life effects remain supported. A script cannot select arbitrary callbacks, invoke a native library, or enlarge its authority by calling an export.
+Queries are metered by scanned record count. Read calls do not expose host objects. Relationship changes use the shared tags and queue up to 32 distinct relationship notifications per hook, coalesced by actor/target/dimension and dispatched after the hook completes. Declarative life effects remain supported. A script cannot select arbitrary callbacks, invoke a native library, or enlarge its authority by calling an export. Optional vault_enabled/vault_read/vault_write/vault_delete are documented in mod_storage.md and require player opt-in for storage.
 
 ## Items
 
@@ -52,7 +52,7 @@ Optional description is text (max 4096). Item IDs are owned; each character has 
 {"kind":"item","id":"example.flower","actor":"player","op":"ge","value":1}
 ~~~
 
-For effects use set/add; bounds and ownership enforced. Requirements may read another mod's item count. A script issuing a gift should use transfer_item, not a pair of unrelated adjustments. Tags are metadata for item definitions; they do not automatically register item stacks as world entities.
+For effects use set/add; bounds and reference validation enforced. Requirements and effects may reference any loaded item's count. A script issuing a gift should use transfer_item, not a pair of unrelated adjustments. Tags are metadata for item definitions; they do not automatically register item stacks as world entities.
 
 ## Pure cross-mod exports
 
@@ -71,7 +71,7 @@ points = call_export("example.score", 3)
 set_state("consumer.points", points)
 ~~~
 
-Same-mod exports need no dependency. A transitive dependency is not sufficient. The resolved profile supplies the direct dependency map; authors cannot synthesize one via scripts. Declaring a dependency lets the caller use the provider's pure API, not mutate provider-owned game state. Export version compatibility is the package manifest's version constraint. Stateful services, export chaining and richer import syntax remain future work.
+Same-mod exports need no dependency. A transitive dependency is not sufficient. The resolved profile supplies the direct dependency map; authors cannot synthesize one via scripts. Declaring a dependency lets the caller use the provider's pure API; it neither adds nor removes ordinary shared game-state write permissions. Export version compatibility is the package manifest's version constraint. Stateful services, export chaining and richer import syntax remain future work.
 
 ## Custom minigames
 
