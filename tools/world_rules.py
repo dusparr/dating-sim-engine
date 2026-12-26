@@ -2,6 +2,7 @@
 from copy import deepcopy
 from tools.conditions import validate_condition, BIND
 from tools.tags import identifier, tag_name
+from tools.safe_script import validate_script
 
 def reference(value):
     if not isinstance(value, str):
@@ -38,7 +39,7 @@ def validate_rules(owner, rules):
         raise ValueError("rule budget")
     ids = set()
     for r in rules:
-        if not isinstance(r, dict) or set(r) != {"id", "trigger", "priority", "scope", "condition", "effects"}:
+        if not isinstance(r, dict) or not {"id", "trigger", "priority", "scope", "condition", "effects"} <= set(r) <= {"id", "trigger", "priority", "scope", "condition", "effects", "script"}:
             raise ValueError("rule fields")
         identifier(r["id"]); identifier(r["trigger"])
         if not r["id"].startswith(owner + ".") or r["id"] in ids:
@@ -49,6 +50,7 @@ def validate_rules(owner, rules):
         if r["scope"] not in ("context", "nearby"):
             raise ValueError("scope")
         validate_condition(r["condition"])
+        if "script" in r: validate_script(r["script"])
         if not isinstance(r["effects"], list) or len(r["effects"]) > 16:
             raise ValueError("effect budget")
         for effect in r["effects"]: validate_effect(effect)

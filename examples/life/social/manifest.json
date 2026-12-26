@@ -1,0 +1,17 @@
+{
+  "id": "sample.social",
+  "version": "1.0.0",
+  "engine": ">=0.1.0 <1.0.0",
+  "dependencies": [
+    {
+      "id": "sample.town",
+      "constraint": "1.0.0"
+    },
+    {
+      "id": "sample.people",
+      "constraint": "1.0.0"
+    }
+  ],
+  "conflicts": [],
+  "provides": []
+}

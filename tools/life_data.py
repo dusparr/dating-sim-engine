@@ -1,0 +1,136 @@
+"""Closed-schema records for the playable, data-only life prototype."""
+from copy import deepcopy
+from tools.tags import identifier,tag_name
+from tools.schedule import validate_selector
+from tools.dialogue import Dialogue
+from tools.world_loader import safe_name
+
+GROUPS=("stats","relationships","routes","activities","presentation","starts","dialogues")
+def fields(obj,keys,optional=()):
+    if not isinstance(obj,dict) or not set(keys)<=set(obj) or not set(obj)<=set(keys)|set(optional):
+        raise ValueError("record fields")
+def number(x,lo,hi):
+    if type(x) is not int or not lo<=x<=hi: raise ValueError("integer range")
+    return x
+def text(x,limit=512):
+    if not isinstance(x,str) or not 1<=len(x)<=limit: raise ValueError("text")
+    return x
+def group(x,limit=128):
+    if not isinstance(x,list) or len(x)>limit: raise ValueError("list budget")
+    return x
+def value(spec,x):
+    t=spec["type"]
+    if t=="int": return number(x,spec["min"],spec["max"])
+    if t=="bool" and type(x) is bool:return x
+    if t=="enum" and isinstance(x,str) and x in spec["values"]:return x
+    if t=="string" and isinstance(x,str) and len(x)<=256:return x
+    raise ValueError("stat value type")
+
+def read_content(world,documents):
+    if set(documents)-world.mod_ids: raise ValueError("unknown content owner")
+    records={k:{} for k in GROUPS}
+    owners={}
+    for owner,doc in sorted(documents.items()):
+        fields(doc,(),GROUPS)
+        for kind in GROUPS:
+            for row in group(doc.get(kind,[]),256):
+                if not isinstance(row,dict):raise ValueError("record")
+                rid=row.get("id");identifier(rid)
+                if world._owner_of(rid)!=owner or rid in owners:raise ValueError("record namespace or duplicate")
+                owners[rid]=owner;records[kind][rid]=deepcopy(row)
+            if len(records[kind])>512:raise ValueError("profile records budget")
+    stats=records["stats"];rels=records["relationships"]
+    for spec in stats.values():
+        fields(spec,("id","name","type","default"),("min","max","values"))
+        text(spec["name"])
+        if spec["type"]=="int":
+            if set(spec)!={"id","name","type","default","min","max"}:raise ValueError("integer spec")
+            number(spec["min"],-10**9,10**9);number(spec["max"],spec["min"],10**9)
+        elif spec["type"]=="enum":
+            if set(spec)!={"id","name","type","default","values"}:raise ValueError("enum spec")
+            vals=group(spec["values"],64)
+            if not vals or len(set(map(lambda s:text(s,64),vals)))!=len(vals):raise ValueError("enum values")
+        elif spec["type"] in ("bool","string"):
+            if set(spec)!={"id","name","type","default"}:raise ValueError("stat spec")
+        else:raise ValueError("stat type")
+        value(spec,spec["default"])
+    for spec in rels.values():
+        fields(spec,("id","name","min","max","default","tags"))
+        text(spec["name"]);number(spec["min"],-10**9,10**9);number(spec["max"],spec["min"],10**9)
+        number(spec["default"],spec["min"],spec["max"])
+        for rule in group(spec["tags"],32):
+            fields(rule,("min","tag"));number(rule["min"],spec["min"],spec["max"]);tag_name(rule["tag"])
+    for route in records["routes"].values():
+        fields(route,("id","from","to","minutes"));number(route["minutes"],1,1440)
+        a,b=route["from"],route["to"]
+        if a not in world.locations or b not in world.locations or a==b or world.locations[a]["world"]!=world.locations[b]["world"]:raise ValueError("route")
+    for d in records["dialogues"].values():
+        fields(d,("id","start","nodes"))
+        dialog=Dialogue(d["nodes"])
+        if d["start"] not in dialog.nodes:raise ValueError("dialogue start")
+        owner=owners[d["id"]]
+        def own(acts):
+            for a in acts:
+                if a["op"] in ("set","add") and world._owner_of(a["key"])!=owner:raise ValueError("dialogue write owner")
+                if a["op"]=="if_ge":own(a["then"]);own(a["else"])
+        for node in d["nodes"]:
+            for c in node["choices"]:own(c["actions"])
+    for a in records["activities"].values():
+        fields(a,("id","name","minutes","location","partner_tags","requires","effects","dialogue","appointment_only","tags"),("choice_effects",))
+        text(a["name"]);number(a["minutes"],1,720);validate_selector(a["location"])
+        if type(a["appointment_only"]) is not bool:raise ValueError("appointment_only")
+        for t in group(a["partner_tags"],64)+group(a["tags"],64):tag_name(t)
+        if a["dialogue"] is not None and (a["dialogue"] not in records["dialogues"] or owners[a["dialogue"]]!=owners[a["id"]]):raise ValueError("dialogue owner or missing")
+        def check(e,requirement=False):
+            if not isinstance(e,dict):raise ValueError("effect")
+            kind=e.get("kind")
+            specs=stats if kind=="stat" else rels if kind=="relationship" else None
+            if specs is None:raise ValueError("effect kind")
+            fields(e,("kind","id","actor","op","value")+ (("target",) if kind=="relationship" else ()))
+            if e["actor"] not in ("player","partner") or (kind=="relationship" and (e["target"] not in ("player","partner") or e["target"]==e["actor"])):raise ValueError("role")
+            spec=specs[e["id"]]
+            if not requirement and owners[e["id"]]!=owners[a["id"]]:raise ValueError("effect namespace")
+            if requirement:
+                if e["op"] not in ("eq","ge","le"):raise ValueError("comparison")
+                if e["op"]!="eq" and kind=="stat" and spec["type"]!="int":raise ValueError("numeric comparison")
+            elif e["op"] not in ("add","set"):raise ValueError("effect op")
+            if e["op"]=="add":
+                if kind=="stat" and spec["type"]!="int":raise ValueError("numeric effect")
+                number(e["value"],-10**9,10**9)
+            elif kind=="stat":value(spec,e["value"])
+            else:number(e["value"],spec["min"],spec["max"])
+        for e in group(a["requires"],32):check(e,True)
+        for e in group(a["effects"],32):check(e)
+        choice_effects=a.get("choice_effects",{})
+        if not isinstance(choice_effects,dict) or len(choice_effects)>128:raise ValueError("choice effects")
+        dialog=records["dialogues"].get(a["dialogue"])
+        pairs=[n["id"]+"."+c["id"] for n in dialog["nodes"] for c in n["choices"]] if dialog else []
+        if len(set(pairs))!=len(pairs):raise ValueError("ambiguous dialogue choice key")
+        allowed=set(pairs)
+        if set(choice_effects)-allowed:raise ValueError("unknown dialogue choice")
+        for es in choice_effects.values():
+            for e in group(es,16):check(e)
+    for p in records["presentation"].values():
+        fields(p,("id","entity","name"),("portrait","background","expressions","color"))
+        if p["entity"] not in world.owners or world.owners[p["entity"]]!=owners[p["id"]]:raise ValueError("presentation owner")
+        text(p["name"])
+        for k in ("portrait","background"):
+            if k in p:asset_path(p[k])
+        if "expressions" in p:
+            if not isinstance(p["expressions"],dict) or len(p["expressions"])>32:raise ValueError("expressions")
+            for key,path in p["expressions"].items():identifier(key);asset_path(path)
+        if "color" in p:
+            import re
+            if not isinstance(p["color"],str) or not re.fullmatch(r"#[0-9a-fA-F]{6}",p["color"]):raise ValueError("color")
+    if len({p["entity"] for p in records["presentation"].values()})!=len(records["presentation"]):raise ValueError("duplicate presentation")
+    for start in records["starts"].values():
+        fields(start,("id","name","player","location","tick"));text(start["name"])
+        if start["player"] not in world.characters or start["location"] not in world.locations:raise ValueError("start references")
+        if world.owners[start["player"]]!=owners[start["id"]] or world.characters[start["player"]]["world"]!=world.locations[start["location"]]["world"]:raise ValueError("start owner or world")
+        number(start["tick"],0,10**9)
+    return records,owners
+
+def asset_path(p):
+    if not isinstance(p,str) or not p.startswith("assets/") or not p.endswith(".png"):raise ValueError("PNG asset path")
+    safe_name(p[:-4]+".json")
+    return p

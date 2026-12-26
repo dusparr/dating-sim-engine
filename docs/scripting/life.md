@@ -1,0 +1,36 @@
+# Life-session prototype
+
+The original reference game Harbor Days demonstrates three independently packaged mods: town, people, and social. Install and play via `python -m tools.life_ui` (Python with Tkinter), or run `python -m tools.life_demo` for a headless end-to-end coffee date. No native game integration yet.
+
+## Content contract
+
+Each mod may contain `world.json` (see world.md) and `life.json`. Either can include more same-mod JSON documents using the existing root-relative includes array. No files are interpreted as native executable code. The [life schema](life.schema.json) describes the structural contract; runtime validation also validates owner identity, references, types, limits, ranges and dependencies.
+
+Each life document can contribute these optional arrays (256 rows per group per mod, 512 per group across the profile):
+- stats: namespaced id, name, type, default. Integer types require min/max, enum types require values, bool/string have no extra fields. Integers bounded to +/- 1e9, enum max 64 distinct strings, string default/value max 256 chars. Values are per character; absent values read the declared default.
+- relationships: id, name, min, max, default, tags (threshold rows with min, tag). State is directed actor -> target; the reverse direction is separate. Values saturate to the dimension bounds. The host generates a stable runtime relationship entity for a pair, with threshold tags shared by the universal tag service. Changes dispatch relationship.changed; this is not itself a tag.added event.
+- routes: id, from, to, minutes (1..1440); endpoints must exist in one world. Directed links; reverse travel requires another route.
+- activities: id, name, minutes (1..720), location selector, partner_tags, requires, effects, dialogue (ID owned by same mod, or null), appointment_only, tags, optional choice_effects. Eligibility uses real placement, admission selectors, requirements, and partner tags. A mod can define activities across other mods' locations and characters by reference/tag.
+- dialogues: id, start (node ID), nodes (dialogue schema). Choices may loop. Optional script uses the restricted integer state API; optional branches select the next node after actions and script. Typed choice effects are applied by the life host separately.
+- presentation: id, entity (same owner), name, optional color (#RRGGBB), portrait/background and expressions map (tag -> path). Image paths are same-mod assets/*.png with safe path grammar. Engine checks referenced files; GUI uses text/color fallback. PNG decoding is off by default, optional for trusted packages only; native decoder isolation is not yet implemented.
+- starts: id, name, player (same owner), location (same world), tick (absolute minutes since Monday at 00:00).
+
+The effect or requirement object includes kind (stat/relationship), id, actor (player/partner), op, value; relationship also requires target (the opposite actor). Requirements use eq/ge/le; ordering only for numeric values. Effects use set/add; add only on numbers. Effects may write only dimensions/stat definitions owned by the activity's mod. Integer stat changes outside bounds fail rather than clamp; relationship changes clamp. choice_effects maps nodeID.choiceID to effect arrays; combined keys must be unambiguous. Cross-mod reads are allowed. Activity effects execute on successful completion; booked date is then marked used and activity time advances.
+
+## Clock, travel, calendar
+
+Tick 0 is Monday at midnight. Character schedule rules may specify days [0..6] (default every day) in addition to minute-of-day windows. Follow directed routes or wait; busy characters stay in place. The player is pinned to their current location while free NPCs are rescheduled. Travel consumes time and requires an eligible destination.
+
+Appointments must be booked 1..10080 minutes ahead; no overlapping bookings including a 30-minute arrival window. Eligibility is checked at booking and start. The partner's schedule is not overridden; attend while both characters are at the chosen location, within the arrival window and still eligible. Appointments can be missed. This is not a full NPC pathfinding or invitation system.
+
+## Packaging and activation
+
+Import a local source folder or .dsmod in the GUI. Installed packages are copied to a private, hash-keyed cache and verified; no extraction or native execution. Activate selected versions with a starting scenario ID. Resolver includes dependencies and rejects ambiguous content identities. The manager creates a locked .dspack, validates the full game before atomically replacing the active profile pointer, and preserves the old profile on failure. Cross-mod tag/action/interrupt privileges are denied by default. Internet source adapters, signatures, permission editor, native decoder sandbox, and semantic high-performance compilation remain separate tasks. Local hash checks alone do not establish publisher trust.
+
+## Saves
+
+Version 1 saves are JSON journals (up to 1 MiB and 1,024 commands). They contain the exact profile fingerprint, start and seed; replay validated commands against the same content to resume, including mid-dialogue. Save writes are atomic, no pickle/native deserialization. The current prototype does not migrate older or changed content or support long sessions beyond the command cap. The journal is not proof against a player's own save edits.
+
+## Try the reference
+
+Install the reference game in the desktop menu, use Harbor Station -> Seabrook College, chat with Alma, then book the Coffee date at Lantern Café at day 1, 12:15. Travel there and wait. Choose the affectionate line. The headless demo reaches 13:00 with 15 directed affection, 25 money, and a completed appointment. The example also contains a Park walk, a second adult character, a weekly schedule, a looping chat choice, and a Safe Script counter.

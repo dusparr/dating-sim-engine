@@ -1,0 +1,77 @@
+{
+  "dialogues": [
+    {
+      "id": "sample.social.intro",
+      "start": "hello",
+      "nodes": [
+        {
+          "id": "hello",
+          "text": "There you are! I was hoping to get a break from my routine.",
+          "choices": [
+            {
+              "id": "kind",
+              "text": "I'd love to spend some time together.",
+              "requires": [],
+              "actions": [],
+              "next": "reply",
+              "script": "if has_tag(context(\"partner\"), \"ADULT\"):\n    add_state(\"sample.social.kind_words\", 1)"
+            },
+            {
+              "id": "casual",
+              "text": "How has your day been?",
+              "requires": [],
+              "actions": [],
+              "next": "reply"
+            }
+          ]
+        },
+        {
+          "id": "reply",
+          "text": "It's nice to have someone to talk to. Let's do this again sometime.",
+          "choices": [
+            {
+              "id": "leave",
+              "text": "See you around.",
+              "requires": [],
+              "actions": [],
+              "next": null
+            },
+            {
+              "id": "back",
+              "text": "Let's talk a bit more.",
+              "requires": [],
+              "actions": [],
+              "next": "hello"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample.social.date_talk",
+      "start": "date",
+      "nodes": [
+        {
+          "id": "date",
+          "text": "The caf\u00e9 lights glow warmly. I'm glad we made time for this.",
+          "choices": [
+            {
+              "id": "sweet",
+              "text": "Me too. I was looking forward to seeing you.",
+              "requires": [],
+              "actions": [],
+              "next": null
+            },
+            {
+              "id": "quiet",
+              "text": "Let's enjoy the moment.",
+              "requires": [],
+              "actions": [],
+              "next": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

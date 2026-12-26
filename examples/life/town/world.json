@@ -1,0 +1,50 @@
+{
+  "locations": [
+    {
+      "id": "sample.town.station",
+      "world": "harbor",
+      "tags": [
+        "TRANSIT"
+      ],
+      "allow_ambient": true,
+      "capacity": 20,
+      "required_character_tags": [],
+      "excluded_character_tags": []
+    },
+    {
+      "id": "sample.town.campus",
+      "world": "harbor",
+      "tags": [
+        "SCHOOL"
+      ],
+      "allow_ambient": true,
+      "capacity": 20,
+      "required_character_tags": [],
+      "excluded_character_tags": []
+    },
+    {
+      "id": "sample.town.cafe",
+      "world": "harbor",
+      "tags": [
+        "CAFE"
+      ],
+      "allow_ambient": true,
+      "capacity": 20,
+      "required_character_tags": [],
+      "excluded_character_tags": []
+    },
+    {
+      "id": "sample.town.park",
+      "world": "harbor",
+      "tags": [
+        "PARK"
+      ],
+      "allow_ambient": true,
+      "capacity": 20,
+      "required_character_tags": [],
+      "excluded_character_tags": []
+    }
+  ],
+  "characters": [],
+  "rules": []
+}

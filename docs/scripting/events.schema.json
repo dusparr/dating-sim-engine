@@ -27,6 +27,11 @@
       },
       "actions": {
         "$ref": "actions.schema.json"
+      },
+      "script": {
+        "type": "string",
+        "maxLength": 16384,
+        "description": "Optional restricted engine DSL, not executable Python. Syntax checked by runtime."
       }
     }
   }

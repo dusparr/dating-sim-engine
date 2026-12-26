@@ -1,0 +1,166 @@
+{
+  "activities": [
+    {
+      "id": "sample.social.chat",
+      "name": "Chat",
+      "minutes": 15,
+      "location": {
+        "allow_all": true
+      },
+      "partner_tags": [
+        "ADULT"
+      ],
+      "requires": [],
+      "effects": [
+        {
+          "kind": "stat",
+          "id": "sample.social.met",
+          "actor": "player",
+          "op": "set",
+          "value": true
+        },
+        {
+          "kind": "stat",
+          "id": "sample.social.mood",
+          "actor": "player",
+          "op": "set",
+          "value": "happy"
+        }
+      ],
+      "dialogue": "sample.social.intro",
+      "appointment_only": false,
+      "tags": [
+        "SOCIAL"
+      ],
+      "choice_effects": {
+        "hello.kind": [
+          {
+            "kind": "relationship",
+            "id": "sample.social.affection",
+            "actor": "partner",
+            "op": "add",
+            "value": 5,
+            "target": "player"
+          }
+        ],
+        "hello.casual": [
+          {
+            "kind": "relationship",
+            "id": "sample.social.affection",
+            "actor": "partner",
+            "op": "add",
+            "value": 2,
+            "target": "player"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample.social.coffee",
+      "name": "Coffee date",
+      "minutes": 45,
+      "location": {
+        "all_tags": [
+          "CAFE"
+        ]
+      },
+      "partner_tags": [
+        "ADULT"
+      ],
+      "requires": [
+        {
+          "kind": "relationship",
+          "id": "sample.social.affection",
+          "actor": "partner",
+          "op": "ge",
+          "value": 5,
+          "target": "player"
+        },
+        {
+          "kind": "stat",
+          "id": "sample.social.money",
+          "actor": "player",
+          "op": "ge",
+          "value": 5
+        },
+        {
+          "kind": "stat",
+          "id": "sample.social.energy",
+          "actor": "player",
+          "op": "ge",
+          "value": 10
+        }
+      ],
+      "effects": [
+        {
+          "kind": "stat",
+          "id": "sample.social.money",
+          "actor": "player",
+          "op": "add",
+          "value": -5
+        },
+        {
+          "kind": "stat",
+          "id": "sample.social.energy",
+          "actor": "player",
+          "op": "add",
+          "value": -10
+        },
+        {
+          "kind": "relationship",
+          "id": "sample.social.affection",
+          "actor": "partner",
+          "op": "add",
+          "value": 5,
+          "target": "player"
+        }
+      ],
+      "dialogue": "sample.social.date_talk",
+      "appointment_only": true,
+      "tags": [
+        "SOCIAL"
+      ],
+      "choice_effects": {
+        "date.sweet": [
+          {
+            "kind": "relationship",
+            "id": "sample.social.affection",
+            "actor": "partner",
+            "op": "add",
+            "value": 5,
+            "target": "player"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample.social.walk",
+      "name": "Park walk",
+      "minutes": 30,
+      "location": {
+        "all_tags": [
+          "PARK"
+        ]
+      },
+      "partner_tags": [
+        "ADULT"
+      ],
+      "requires": [],
+      "effects": [
+        {
+          "kind": "relationship",
+          "id": "sample.social.affection",
+          "actor": "partner",
+          "op": "add",
+          "value": 3,
+          "target": "player"
+        }
+      ],
+      "dialogue": null,
+      "appointment_only": false,
+      "tags": [
+        "SOCIAL"
+      ]
+    }
+  ]
+}

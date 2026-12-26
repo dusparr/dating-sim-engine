@@ -1,0 +1,95 @@
+{
+  "characters": [
+    {
+      "id": "sample.people.player",
+      "world": "harbor",
+      "tags": [
+        "PLAYER"
+      ],
+      "schedule": []
+    },
+    {
+      "id": "sample.people.alma",
+      "world": "harbor",
+      "tags": [
+        "ADULT",
+        "STUDENT"
+      ],
+      "schedule": [
+        {
+          "start": 480,
+          "end": 720,
+          "priority": 10,
+          "selector": {
+            "all_tags": [
+              "SCHOOL"
+            ]
+          },
+          "days": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ]
+        },
+        {
+          "start": 720,
+          "end": 1080,
+          "priority": 10,
+          "selector": {
+            "all_tags": [
+              "CAFE"
+            ]
+          }
+        },
+        {
+          "start": 480,
+          "end": 720,
+          "priority": 10,
+          "selector": {
+            "all_tags": [
+              "PARK"
+            ]
+          },
+          "days": [
+            5,
+            6
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sample.people.bea",
+      "world": "harbor",
+      "tags": [
+        "ADULT",
+        "ARTIST"
+      ],
+      "schedule": [
+        {
+          "start": 480,
+          "end": 720,
+          "priority": 10,
+          "selector": {
+            "all_tags": [
+              "PARK"
+            ]
+          }
+        },
+        {
+          "start": 720,
+          "end": 1080,
+          "priority": 10,
+          "selector": {
+            "all_tags": [
+              "CAFE"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "locations": [],
+  "rules": []
+}

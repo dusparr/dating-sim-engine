@@ -28,12 +28,15 @@ def validate_schedule(rules):
     if not isinstance(rules, list) or len(rules) > 32:
         raise ValueError("schedule budget")
     for r in rules:
-        if not isinstance(r, dict) or set(r) != {"start", "end", "priority", "selector"}:
+        if not isinstance(r, dict) or not {"start", "end", "priority", "selector"} <= set(r) or not set(r) <= {"start", "end", "priority", "selector", "days"}:
             raise ValueError("schedule fields")
         if any(type(r[k]) is not int for k in ("start", "end", "priority")):
             raise ValueError("schedule integers")
         if not 0 <= r["start"] < r["end"] <= 1440 or not -1000 <= r["priority"] <= 1000:
             raise ValueError("schedule range")
+        days = r.get("days", list(range(7)))
+        if not isinstance(days,list) or not days or len(days)>7 or any(type(d) is not int or not 0<=d<=6 for d in days) or len(set(days))!=len(days):
+            raise ValueError("schedule days")
         validate_selector(r["selector"])
     return deepcopy(rules)
 
@@ -51,7 +54,7 @@ def assignments(tags, locations, characters, positions, busy, tick, seed):
         options = sorted(enumerate(definition["schedule"]), key=lambda x: (-x[1]["priority"], x[0]))
         chosen = None
         for i, r in options:
-            if not r["start"] <= minute < r["end"]:
+            if tick//1440%7 not in r.get("days",range(7)) or not r["start"] <= minute < r["end"]:
                 continue
             eligible = [loc for loc in candidates(tags, locations, character, r["selector"])
                         if locations[loc]["world"] == definition["world"]

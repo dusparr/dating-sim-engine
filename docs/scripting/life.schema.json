@@ -1,0 +1,814 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "includes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.json$",
+        "maxLength": 240
+      },
+      "maxItems": 32,
+      "minItems": 0
+    },
+    "stats": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "actions.schema.json#/$defs/key"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              "type": {
+                "const": "int"
+              },
+              "default": {
+                "type": "integer",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "min": {
+                "type": "integer",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              },
+              "max": {
+                "type": "integer",
+                "minimum": -1000000000,
+                "maximum": 1000000000
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "default",
+              "min",
+              "max"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "actions.schema.json#/$defs/key"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              "type": {
+                "const": "bool"
+              },
+              "default": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "default"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "actions.schema.json#/$defs/key"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              "type": {
+                "const": "enum"
+              },
+              "default": {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "minLength": 1
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "default",
+              "values"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "actions.schema.json#/$defs/key"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              "type": {
+                "const": "string"
+              },
+              "default": {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 0
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "default"
+            ]
+          }
+        ]
+      },
+      "maxItems": 256
+    },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "min": {
+            "type": "integer",
+            "minimum": -1000000000,
+            "maximum": 1000000000
+          },
+          "max": {
+            "type": "integer",
+            "minimum": -1000000000,
+            "maximum": 1000000000
+          },
+          "default": {
+            "type": "integer",
+            "minimum": -1000000000,
+            "maximum": 1000000000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": -1000000000,
+                  "maximum": 1000000000
+                },
+                "tag": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                }
+              },
+              "required": [
+                "min",
+                "tag"
+              ]
+            },
+            "maxItems": 32
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "min",
+          "max",
+          "default",
+          "tags"
+        ]
+      },
+      "maxItems": 256
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "from": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "to": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "to",
+          "minutes"
+        ]
+      },
+      "maxItems": 256
+    },
+    "activities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "location": {
+                "$ref": "actions.schema.json#/$defs/key"
+              },
+              "all_tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                },
+                "maxItems": 64,
+                "minItems": 0
+              },
+              "any_tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                },
+                "maxItems": 64,
+                "minItems": 0
+              },
+              "exclude_tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                },
+                "maxItems": 64,
+                "minItems": 0
+              },
+              "allow_all": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "location"
+                ]
+              },
+              {
+                "required": [
+                  "all_tags"
+                ],
+                "properties": {
+                  "all_tags": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "any_tags"
+                ],
+                "properties": {
+                  "any_tags": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "allow_all"
+                ],
+                "properties": {
+                  "allow_all": {
+                    "const": true
+                  }
+                }
+              }
+            ]
+          },
+          "partner_tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64
+          },
+          "requires": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "stat"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "actor": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "op": {
+                      "enum": [
+                        "eq",
+                        "ge",
+                        "le"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 256,
+                          "minLength": 0
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "actor",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "relationship"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "actor": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "target": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "op": {
+                      "enum": [
+                        "eq",
+                        "ge",
+                        "le"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "actor",
+                    "target",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "maxItems": 32
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "stat"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "actor": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "op": {
+                      "enum": [
+                        "set",
+                        "add"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 256,
+                          "minLength": 0
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "actor",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "relationship"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "actor": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "target": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "op": {
+                      "enum": [
+                        "set",
+                        "add"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "actor",
+                    "target",
+                    "op",
+                    "value"
+                  ]
+                }
+              ]
+            },
+            "maxItems": 32
+          },
+          "dialogue": {
+            "anyOf": [
+              {
+                "$ref": "actions.schema.json#/$defs/key"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "appointment_only": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64
+          },
+          "choice_effects": {
+            "type": "object",
+            "maxProperties": 128,
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 257
+            },
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "stat"
+                      },
+                      "id": {
+                        "$ref": "actions.schema.json#/$defs/key"
+                      },
+                      "actor": {
+                        "enum": [
+                          "player",
+                          "partner"
+                        ]
+                      },
+                      "op": {
+                        "enum": [
+                          "set",
+                          "add"
+                        ]
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -1000000000,
+                            "maximum": 1000000000
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 256,
+                            "minLength": 0
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "actor",
+                      "op",
+                      "value"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "relationship"
+                      },
+                      "id": {
+                        "$ref": "actions.schema.json#/$defs/key"
+                      },
+                      "actor": {
+                        "enum": [
+                          "player",
+                          "partner"
+                        ]
+                      },
+                      "target": {
+                        "enum": [
+                          "player",
+                          "partner"
+                        ]
+                      },
+                      "op": {
+                        "enum": [
+                          "set",
+                          "add"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": -1000000000,
+                        "maximum": 1000000000
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "actor",
+                      "target",
+                      "op",
+                      "value"
+                    ]
+                  }
+                ]
+              },
+              "maxItems": 16
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "minutes",
+          "location",
+          "partner_tags",
+          "requires",
+          "effects",
+          "dialogue",
+          "appointment_only",
+          "tags"
+        ]
+      },
+      "maxItems": 256
+    },
+    "dialogues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "start": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "nodes": {
+            "$ref": "dialogue.schema.json"
+          }
+        },
+        "required": [
+          "id",
+          "start",
+          "nodes"
+        ]
+      },
+      "maxItems": 256
+    },
+    "presentation": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "entity": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "portrait": {
+            "type": "string",
+            "maxLength": 240,
+            "pattern": "^assets/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.png$"
+          },
+          "background": {
+            "type": "string",
+            "maxLength": 240,
+            "pattern": "^assets/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.png$"
+          },
+          "expressions": {
+            "type": "object",
+            "maxProperties": 32,
+            "propertyNames": {
+              "$ref": "actions.schema.json#/$defs/key"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 240,
+              "pattern": "^assets/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.png$"
+            }
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[A-Fa-f0-9]{6}$"
+          }
+        },
+        "required": [
+          "id",
+          "entity",
+          "name"
+        ]
+      },
+      "maxItems": 256
+    },
+    "starts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "player": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "location": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "tick": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "player",
+          "location",
+          "tick"
+        ]
+      },
+      "maxItems": 256
+    }
+  },
+  "required": []
+}

@@ -74,6 +74,38 @@
             },
             "condition": {
               "$ref": "conditions.schema.json"
+            },
+            "script": {
+              "type": "string",
+              "maxLength": 16384,
+              "description": "Optional restricted engine DSL, not executable Python. Syntax checked by runtime."
+            },
+            "branches": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "condition",
+                  "next"
+                ],
+                "properties": {
+                  "condition": {
+                    "$ref": "conditions.schema.json"
+                  },
+                  "next": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "actions.schema.json#/$defs/key"
+                      }
+                    ]
+                  }
+                }
+              }
             }
           }
         }

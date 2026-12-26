@@ -1,0 +1,78 @@
+{
+  "routes": [
+    {
+      "id": "sample.town.station_campus",
+      "from": "sample.town.station",
+      "to": "sample.town.campus",
+      "minutes": 15
+    },
+    {
+      "id": "sample.town.campus_cafe",
+      "from": "sample.town.campus",
+      "to": "sample.town.cafe",
+      "minutes": 10
+    },
+    {
+      "id": "sample.town.cafe_park",
+      "from": "sample.town.cafe",
+      "to": "sample.town.park",
+      "minutes": 20
+    },
+    {
+      "id": "sample.town.park_station",
+      "from": "sample.town.park",
+      "to": "sample.town.station",
+      "minutes": 25
+    },
+    {
+      "id": "sample.town.campus_station",
+      "from": "sample.town.campus",
+      "to": "sample.town.station",
+      "minutes": 15
+    },
+    {
+      "id": "sample.town.cafe_campus",
+      "from": "sample.town.cafe",
+      "to": "sample.town.campus",
+      "minutes": 10
+    },
+    {
+      "id": "sample.town.park_cafe",
+      "from": "sample.town.park",
+      "to": "sample.town.cafe",
+      "minutes": 20
+    },
+    {
+      "id": "sample.town.station_park",
+      "from": "sample.town.station",
+      "to": "sample.town.park",
+      "minutes": 25
+    }
+  ],
+  "presentation": [
+    {
+      "id": "sample.town.view_station",
+      "entity": "sample.town.station",
+      "name": "Harbor Station",
+      "color": "#33556d"
+    },
+    {
+      "id": "sample.town.view_campus",
+      "entity": "sample.town.campus",
+      "name": "Seabrook College",
+      "color": "#38595b"
+    },
+    {
+      "id": "sample.town.view_cafe",
+      "entity": "sample.town.cafe",
+      "name": "Lantern Caf\u00e9",
+      "color": "#755348"
+    },
+    {
+      "id": "sample.town.view_park",
+      "entity": "sample.town.park",
+      "name": "Tideglass Park",
+      "color": "#476953"
+    }
+  ]
+}

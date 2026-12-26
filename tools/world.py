@@ -10,6 +10,7 @@ from tools.activities import Activities, Activity, Request
 from tools.schedule import validate_schedule, assignments
 from tools.world_rules import validate_rules, binding
 from tools.dialogue import Dialogue
+from tools.safe_script import run_script, Fuel
 
 class World:
     MAX_EVENTS = 32
@@ -111,7 +112,7 @@ class World:
             for tag in tags: w.tags.grant(activity.id, tag, "host")
         return self._atomic(apply)
 
-    def start_conversation(self, activity, owner, nodes, start, player, tags=()):
+    def start_conversation(self, activity, owner, nodes, start, player, tags=(), context=None):
         """Start a host-approved dialogue; its cursor survives suspension."""
         identifier(owner)
         if owner not in self.mod_ids: raise ValueError("unknown dialogue owner")
@@ -129,7 +130,7 @@ class World:
             for choice in node["choices"]: writes(choice["actions"])
         def apply(w):
             w.start(activity, tags)
-            w.conversations[activity.id] = {"dialogue": dialog, "node": start, "player": player}
+            w.conversations[activity.id] = {"dialogue": dialog, "node": start, "player": player, "owner":owner, "context":dict(context or {})}
         return self._atomic(apply)
 
     def choices(self, activity):
@@ -137,15 +138,16 @@ class World:
         session = self.conversations[activity]
         if session["node"] is None: return []
         return session["dialogue"].available(session["node"], self.state, self.tags,
-            {"player": session["player"], "activity": activity})
+            dict(session["context"],player=session["player"],activity=activity))
 
     def choose(self, activity, choice):
         def apply(w):
             if activity not in w.activities.active:
                 raise ValueError("inactive conversation")
             session = w.conversations[activity]
-            context = {"player": session["player"], "activity": activity}
-            node, state = session["dialogue"].choose(session["node"], choice, w.state, w.tags, context)
+            context = dict(session["context"],player=session["player"],activity=activity)
+            node, state = session["dialogue"].choose(session["node"], choice, w.state, w.tags, context,
+                can_write=lambda key: w._owner_of(key)==session["owner"])
             session["node"] = node
             w.state = state
             trace = w._process([("conversation.choice", context)])
@@ -177,10 +179,12 @@ class World:
             w.activities.resume(activity)
         return self._atomic(apply)
 
-    def advance(self, tick):
+    def advance(self, tick, pinned=()):
         def apply(w):
             removed = w.tags.advance(tick)
             busy = {p for a in w.activities.active.values() for p in a.participants}
+            if any(p not in w.characters for p in pinned): raise ValueError("unknown pinned actor")
+            busy.update(pinned)
             previous = w.positions
             w.positions = assignments(w.tags, w.locations, w.characters, previous, busy, tick, w.seed)
             events = [("tag.removed", {"entity": e, "tag": t}) for e, t in removed]
@@ -193,7 +197,7 @@ class World:
         return self._atomic(lambda w: w._process([(trigger, dict(context))]))
 
     def _process(self, events):
-        queue = deque(events); trace = []; work = 0; performed = set(); retired = []
+        queue = deque(events); trace = []; work = 0; performed = set(); retired = []; script_fuel = Fuel()
         def spend(n=1):
             nonlocal work
             work += n
@@ -220,6 +224,10 @@ class World:
             requests = []; request_owners = {}
             for owner, rule, ctx in matches:
                 record["rules"].append(rule["id"])
+                if "script" in rule:
+                    self.state = run_script(rule["script"], self.state, tags=self.tags, context=ctx,
+                        can_write=lambda key: self._owner_of(key)==owner, fuel=script_fuel)
+                    record.setdefault("scripts", []).append(rule["id"])
                 for effect in rule["effects"]:
                     spend()
                     op = effect["op"]

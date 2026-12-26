@@ -1,0 +1,60 @@
+{
+  "includes": [
+    "dialogue.json",
+    "activities.json"
+  ],
+  "stats": [
+    {
+      "id": "sample.social.money",
+      "name": "Money",
+      "type": "int",
+      "default": 30,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "sample.social.energy",
+      "name": "Energy",
+      "type": "int",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "sample.social.met",
+      "name": "Introduced",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "id": "sample.social.mood",
+      "name": "Mood",
+      "type": "enum",
+      "default": "calm",
+      "values": [
+        "calm",
+        "happy",
+        "tired"
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "sample.social.affection",
+      "name": "Affection",
+      "min": -100,
+      "max": 100,
+      "default": 0,
+      "tags": [
+        {
+          "min": 5,
+          "tag": "FRIENDLY"
+        },
+        {
+          "min": 15,
+          "tag": "ROMANTIC_INTEREST"
+        }
+      ]
+    }
+  ]
+}

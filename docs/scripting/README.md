@@ -1,5 +1,5 @@
 # Declarative scripting reference (prototype v0.1)
-This reference describes tools/mechanics.py, not a released runtime. Mods supply JSON data, never Python or native code. The interpreter receives an initial state object and an array of actions and returns a new state. It does not load files, invoke external commands, access network resources, or expose arbitrary functions.
+This reference describes tools/mechanics.py, not a released runtime. Mods supply JSON data, optionally with embedded restricted DSL text, never executable Python or native code. The interpreter receives an initial state object and an array of actions and returns a new state. It does not load files, invoke external commands, access network resources, or expose arbitrary functions.
 
 ## State
 Keys match ^[a-z][a-z0-9_.]{0,127}$; values are integers from -1000000000 to 1000000000 inclusive. Booleans are not integers. Missing keys read as zero. At most 4096 keys. Use namespaced keys such as example.npc.affection by convention; ownership is not yet enforced.
@@ -27,7 +27,11 @@ Expected state: {"example.npc.affection":6,"example.npc.route":1}
 ## Other implemented prototype systems
 See [world.md](world.md) for typed character/location definitions, tag queries, scheduling, reactive tag/action effects and conditional dialogue. See [events.md](events.md) for the legacy event registry. These features are not opcodes in the integer action array.
 
+## Safe Script (separate, optional syntax)
+
+See [script.md](script.md) for the bounded Python-shaped DSL now accepted in dialogue choices and world/event rules. It does not replace the existing integer action grammar. See [life.md](life.md) and [life.schema.json](life.schema.json) for typed stat definitions, directed relationships, maps, activities, local activation and saves.
+
 ## Unsupported in the integer action language
-UI, strings as state values, random numbers, loops, functions, variable operands, arithmetic expressions and persistence are not implemented. Do not invent syntax for them. No eval, shell, network, filesystem, imports or executable scripts. This is not a complete security boundary or stable API.
+UI, strings as state values, random numbers, loops, functions, variable operands, arithmetic expressions and persistence are not implemented. Do not invent syntax for them. Neither language exposes eval, shell, network, filesystem, native imports or executable scripts. This is not a complete security boundary or stable API.
 
 See actions.schema.json for machine-readable structure and LLM_AUTHORING.md for generation instructions.
