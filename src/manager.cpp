@@ -9,7 +9,7 @@ namespace fs=std::filesystem;
 namespace {
 constexpr std::size_t installed_limit=512, manifest_limit=1024u*1024u, catalog_bytes=16u*1024u*1024u;
 constexpr std::int64_t compiled_limit=1024;
-constexpr int schema_version=2;
+constexpr int schema_version=3;
 constexpr std::size_t save_limit=1024u*1024u,slot_limit=256;
 std::string utf8_path(const fs::path& p){auto u=p.u8string();return {u.begin(),u.end()};}
 void require_sql(sqlite3* db,int result){
@@ -90,6 +90,14 @@ void init_schema(Database& db){
  if(version==1){
   db.exec("CREATE TABLE save_slots(name TEXT PRIMARY KEY NOT NULL,digest TEXT NOT NULL,profile_digest TEXT NOT NULL);"
           "PRAGMA user_version=2;");
+  version=2;
+ }
+ if(version==2){
+  db.exec("CREATE TABLE remote_mods(source_key TEXT PRIMARY KEY NOT NULL,id TEXT NOT NULL,version TEXT NOT NULL,body TEXT NOT NULL);"
+          "CREATE INDEX remote_identity ON remote_mods(id,version);"
+          "CREATE TABLE registry_state(slot INTEGER PRIMARY KEY CHECK(slot=1),body TEXT NOT NULL);"
+          "CREATE TABLE loadouts(name TEXT PRIMARY KEY NOT NULL,profile_digest TEXT NOT NULL,start TEXT NOT NULL,seed INTEGER NOT NULL,lock_json TEXT NOT NULL);"
+          "PRAGMA user_version=3;");
  }else if(version!=schema_version)throw Error("unsupported manager database schema");
  transaction.commit();
 }
@@ -231,6 +239,44 @@ struct ModManager::Impl {
   put.text(1,name);put.text(2,digest);put.text(3,profile);put.done();tx.commit();
   return {std::string(name),std::move(digest),std::string(profile)};
  }
+ Json profile_lock(std::string_view digest)const{
+  auto path=profile_path(digest);detail::require_regular(path);Pack pack(path);
+  if(pack.fingerprint()!=digest||pack.kind()!="profile")throw Error("profile digest mismatch");
+  auto doc=parse_json(pack.read("profile.json",manifest_limit));return doc.at("lock");
+ }
+ std::vector<RemoteMod> remote()const{
+  check_paths();Statement s(*db,"SELECT body FROM remote_mods LIMIT 513");std::vector<RemoteMod> result;std::size_t bytes=0;
+  while(s.row()){auto body=s.text(0);if(result.size()>=512||body.size()>catalog_bytes-bytes)throw Error("remote catalog budget");bytes+=body.size();result.push_back(parse_remote(parse_json(body)));}
+  return result;
+ }
+ Json plan_remote(const Roots& roots)const{
+  auto local=all();auto remote_rows=remote();std::map<std::pair<std::string,std::string>,Json> candidates;
+  std::vector<Manifest> manifests;
+  for(auto& r:remote_rows){
+   auto k=std::pair{r.manifest.id,r.manifest.version};auto row=Json(Json::Object{{"id",Json(k.first)},{"version",Json(k.second)},{"source",r.document()}});
+   if(!candidates.emplace(k,row).second)throw Error("ambiguous registry origin");
+   manifests.push_back(r.manifest);
+  }
+  for(auto& l:local){
+   auto key=std::pair{l.manifest.id,l.manifest.version};
+   if(auto it=candidates.find(key);it!=candidates.end()){
+    auto r=parse_remote(it->second.at("source"));
+    if(r.manifest.source!=l.manifest.source||(!r.digest.empty()&&r.digest!=l.digest))throw Error("remote/local identity conflict");
+    it->second=Json(Json::Object{{"id",Json(key.first)},{"version",Json(key.second)},{"installed",Json(l.digest)}});
+   }else{manifests.push_back(l.manifest);candidates.emplace(key,Json(Json::Object{{"id",Json(key.first)},{"version",Json(key.second)},{"installed",Json(l.digest)}}));}
+  }
+  Json::Array rows;for(auto& [id,m]:resolve_dependencies(manifests,roots))rows.push_back(candidates.at({id,m.version}));
+  Json body(std::move(rows));return Json(Json::Object{{"token",Json(sha256(dump_json_ascii(body)))},{"packages",body}});
+ }
+ Json loadout_row(Statement& s)const{
+  auto name=s.text(0),digest=s.text(1),start=s.text(2);auto seed=s.integer(3);auto lock=parse_json(s.text(4));check_slot(name);if(!valid_digest(digest))throw Error("loadout digest");
+  return Json(Json::Object{{"name",Json(name)},{"profile",Json(digest)},{"start",Json(start)},{"seed",Json(seed)},{"lock",lock}});
+ }
+ Json get_loadout(std::string_view name)const{
+  check_slot(name);check_paths();Statement s(*db,"SELECT name,profile_digest,start,seed,lock_json FROM loadouts WHERE name=?1");s.text(1,name);
+  if(!s.row())throw Error("unknown loadout");
+  return loadout_row(s);
+ }
  fs::path profile_path(std::string_view digest)const{
   if(!valid_digest(digest))throw Error("invalid profile digest");
   return profiles/(std::string(digest)+".dspack");
@@ -314,7 +360,10 @@ ActiveProfile ModManager::active()const{
  return info;
 }
 LifeGame ModManager::load()const{
- auto info=impl_->active_row();auto path=impl_->profile_path(info.digest);detail::require_regular(path);
+ return load_profile(impl_->active_row());
+}
+LifeGame ModManager::load_profile(const ActiveProfile& info)const{
+ auto path=impl_->profile_path(info.digest);detail::require_regular(path);
  Pack pack(path);if(pack.fingerprint()!=info.digest)throw Error("active profile digest mismatch");
  return LifeGame::from_pack(pack,info.start,info.seed);
 }
@@ -335,9 +384,109 @@ SaveSlot ModManager::import_save(std::string_view name,std::string_view profile,
 std::string ModManager::export_save(std::string_view name)const{
  return impl_->read_save(impl_->slot(name));
 }
-LifeGame ModManager::restore_save(std::string_view name,bool allow_vault)const{
- auto slot=impl_->slot(name);auto raw=impl_->read_save(slot);
+LifeGame ModManager::restore_save(std::string_view name,bool allow_vault,std::string_view expected_digest)const{
+ auto slot=impl_->slot(name);if(!expected_digest.empty()&&slot.digest!=expected_digest)throw Error("save slot changed; reopen");
+ auto raw=impl_->read_save(slot);
  return impl_->decode(slot.profile,raw,allow_vault);
+}
+
+Json ModManager::update_registry(std::string_view repository,const RegistryFetch& fetch){
+ auto snapshot=discover_github(repository,fetch);auto& p=*impl_;p.check_paths();Transaction t(*p.db);
+ p.db->exec("DELETE FROM remote_mods");
+ for(auto& mod:snapshot.mods){
+  auto key=mod.repository_id+":"+mod.commit+":"+mod.path;auto body=dump_json_ascii(mod.document());
+  Statement s(*p.db,"INSERT INTO remote_mods(source_key,id,version,body) VALUES(?1,?2,?3,?4)");s.text(1,key);s.text(2,mod.manifest.id);s.text(3,mod.manifest.version);s.text(4,body);s.done();
+ }
+ Json info(Json::Object{{"repository",Json(std::string(repository))},{"catalogs",Json(static_cast<std::int64_t>(snapshot.catalogs))},{"edges",Json(static_cast<std::int64_t>(snapshot.edges))},{"requests",Json(static_cast<std::int64_t>(snapshot.requests))}});
+ Statement put(*p.db,"INSERT OR REPLACE INTO registry_state(slot,body) VALUES(1,?1)");put.text(1,dump_json_ascii(info));put.done();t.commit();return info;
+}
+Json ModManager::registry()const{
+ auto& p=*impl_;p.check_paths();Json info;Statement s(*p.db,"SELECT body FROM registry_state WHERE slot=1");if(s.row())info=parse_json(s.text(0));
+ Json::Array rows;for(auto& m:p.remote())rows.push_back(m.document());return Json(Json::Object{{"info",info},{"mods",Json(std::move(rows))}});
+}
+Json ModManager::remote_plan(const Roots& roots)const{return impl_->plan_remote(roots);}
+Json ModManager::install_remote(const Roots& roots,std::string_view token,const RegistryFetch& fetch){
+ auto& p=*impl_;auto plan=p.plan_remote(roots);if(plan.at("token").as<std::string>()!=token)throw Error("download plan changed; review again");
+ struct Pending{std::unique_ptr<detail::Stage> stage;InstalledMod mod;};
+ std::vector<Pending> pending;std::uint64_t total=0;std::size_t calls=0;
+ auto limited=[&](const std::string& url,std::size_t cap){
+  if(++calls>2048||total>=256u*1024u*1024u)throw Error("download batch budget");
+  auto allowed=std::min<std::uint64_t>(cap,256u*1024u*1024u-total);auto bytes=fetch(url,static_cast<std::size_t>(allowed));
+  if(bytes.size()>allowed)throw Error("download batch byte budget");
+  total+=bytes.size();return bytes;
+ };
+ for(auto& row:plan.at("packages").as<Json::Array>())if(auto source=row.get("source")){
+  auto remote=parse_remote(*source);auto stage=std::make_unique<detail::Stage>(p.cache);auto path=stage->path()/"input.dsmod";
+  if(remote.package.empty())detail::build_mod_entries(fetch_source(remote,limited),path);
+  else detail::write_staged_file(path,fetch_package(remote,limited),128u*1024u*1024u);
+  auto mod=read_package(path);if(mod.manifest.source!=remote.manifest.source||(!remote.digest.empty()&&mod.digest!=remote.digest))throw Error("downloaded package identity mismatch");
+  pending.push_back({std::move(stage),std::move(mod)});
+ }
+ Transaction tx(*p.db);if(p.plan_remote(roots)!=plan)throw Error("download plan changed before commit");
+ for(auto& item:pending)insert(*p.db,item.mod);
+ for(auto& item:pending)detail::publish_blob(item.stage->path()/"input.dsmod",p.cache/(item.mod.digest+".dsmod"),item.mod.digest);
+ tx.commit();return installed_summaries(p.all());
+}
+Json ModManager::loadouts()const{
+ auto& p=*impl_;p.check_paths();Statement s(*p.db,"SELECT name,profile_digest,start,seed,lock_json FROM loadouts ORDER BY name LIMIT 129");Json::Array result;
+ while(s.row()){if(result.size()>=128)throw Error("loadout count");result.push_back(p.loadout_row(s));}return Json(std::move(result));
+}
+Json ModManager::remember_loadout(std::string_view name){
+ check_slot(name);auto& p=*impl_;p.check_paths();Transaction tx(*p.db);auto active=p.active_row();auto lock=p.profile_lock(active.digest);
+ Statement exists(*p.db,"SELECT name FROM loadouts WHERE name=?1");exists.text(1,name);if(!exists.row()&&scalar(*p.db,"SELECT count(*) FROM loadouts")>=128)throw Error("loadout count");
+ Statement s(*p.db,"INSERT OR REPLACE INTO loadouts(name,profile_digest,start,seed,lock_json) VALUES(?1,?2,?3,?4,?5)");
+ s.text(1,name);s.text(2,active.digest);s.text(3,active.start);s.integer(4,active.seed);s.text(5,dump_json_ascii(lock));s.done();tx.commit();return p.get_loadout(name);
+}
+ActiveProfile ModManager::activate_loadout(std::string_view name){
+ auto& p=*impl_;auto row=p.get_loadout(name);auto digest=row.at("profile").as<std::string>();auto lock=row.at("lock");auto start=row.at("start").as<std::string>();auto seed=row.at("seed").as<std::int64_t>();
+ // Saved loadouts retain the exact immutable compiled profile, independent of
+ // later package removals or version upgrades. Validate before publish.
+ Transaction tx(*p.db);if(p.get_loadout(name)!=row||p.profile_lock(digest)!=lock)throw Error("loadout changed");
+ Pack pack(p.profile_path(digest));(void)LifeGame::from_pack(pack,start,seed);
+ Statement s(*p.db,"INSERT OR REPLACE INTO active(slot,digest,start,seed) VALUES(1,?1,?2,?3)");s.text(1,digest);s.text(2,start);s.integer(3,seed);s.done();tx.commit();return {digest,start,seed};
+}
+void ModManager::forget_loadout(std::string_view name){check_slot(name);auto& p=*impl_;p.check_paths();Transaction tx(*p.db);(void)p.get_loadout(name);Statement s(*p.db,"DELETE FROM loadouts WHERE name=?1");s.text(1,name);s.done();tx.commit();}
+void ModManager::forget_save(std::string_view name){check_slot(name);auto& p=*impl_;p.check_paths();Transaction tx(*p.db);(void)p.slot(name);Statement s(*p.db,"DELETE FROM save_slots WHERE name=?1");s.text(1,name);s.done();tx.commit();}
+void ModManager::remove_package(std::string_view digest){
+ if(!valid_digest(digest))throw Error("invalid package digest");
+ auto& p=*impl_;p.check_paths();Transaction tx(*p.db);
+ Statement exists(*p.db,"SELECT digest FROM packages WHERE digest=?1");exists.text(1,digest);if(!exists.row())throw Error("package not installed");
+ {Statement active(*p.db,"SELECT digest FROM active WHERE slot=1");if(active.row()){auto lock=p.profile_lock(active.text(0));for(auto& row:lock.at("packages").as<Json::Array>())if(row.at("sha256").as<std::string>()==digest)throw Error("package belongs to active profile");}}
+ auto path=p.cache/(std::string(digest)+".dsmod");if(detail::fingerprint_file(path)!=digest)throw Error("package digest mismatch");
+ Statement s(*p.db,"DELETE FROM packages WHERE digest=?1");s.text(1,digest);s.done();
+ if(!fs::remove(path))throw Error("package removal failed");
+ tx.commit();
+}
+Json ModManager::cleanup(bool apply){
+ auto& p=*impl_;p.check_paths();Transaction tx(*p.db);std::set<std::string> profiles,saves;
+ {Statement s(*p.db,"SELECT digest FROM active UNION SELECT profile_digest FROM loadouts UNION SELECT profile_digest FROM save_slots");while(s.row()){auto digest=s.text(0);if(!valid_digest(digest))throw Error("protected profile digest");profiles.insert(digest);}}
+ {Statement s(*p.db,"SELECT digest FROM save_slots");while(s.row()){auto digest=s.text(0);if(!valid_digest(digest))throw Error("protected save digest");saves.insert(digest);}}
+ Json::Array candidates;std::uint64_t total=0;std::vector<std::pair<fs::path,std::string>> files;
+ auto scan=[&](const fs::path& dir,std::string_view ext,const std::set<std::string>& keep){
+  std::size_t count=0;for(auto& entry:fs::directory_iterator(dir)){
+   if(++count>4096)throw Error("cleanup entry budget");
+   auto path=entry.path();if(path.extension()!=ext)continue;auto digest=utf8_path(path.stem());if(!valid_digest(digest)||keep.contains(digest))continue;
+   if(detail::fingerprint_file(path)!=digest)throw Error("cleanup candidate digest mismatch");
+   auto bytes=fs::file_size(path);if(bytes>static_cast<std::uint64_t>(INT64_MAX)-total)throw Error("cleanup size budget");total+=bytes;
+   files.emplace_back(path,digest);candidates.emplace_back(Json::Object{{"kind",Json(std::string(ext))},{"sha256",Json(digest)},{"bytes",Json(static_cast<std::int64_t>(bytes))}});
+  }
+ };
+ scan(p.profiles,".dspack",profiles);scan(p.save_dir,".json",saves);
+ if(apply)for(auto& [path,digest]:files){
+  if(path.extension()==".dspack"){Statement s(*p.db,"DELETE FROM compiled WHERE profile_digest=?1");s.text(1,digest);s.done();}
+  if(!fs::remove(path))throw Error("cache cleanup failed");
+ }
+ tx.commit();return Json(Json::Object{{"applied",Json(apply)},{"bytes",Json(static_cast<std::int64_t>(total))},{"files",Json(std::move(candidates))}});
+}
+
+std::string ModManager::trusted_png(std::string_view profile,std::string_view entry)const{
+ if(!entry.starts_with("mods/")||!entry.ends_with(".png")||!valid_pack_name(entry))throw Error("presentation asset identity");
+ auto path=impl_->profile_path(profile);detail::require_regular(path);Pack pack(path);if(pack.fingerprint()!=profile)throw Error("presentation profile changed");
+ auto raw=pack.read(entry,4u*1024u*1024u);
+ if(raw.size()<33||raw.substr(0,16)!=std::string("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR",16))throw Error("PNG header rejected");
+ auto dim=[&](int offset){std::uint32_t n=0;for(int i=0;i<4;++i)n=(n<<8)|static_cast<unsigned char>(raw[offset+i]);return n;};
+ if(dim(16)<1||dim(16)>2048||dim(20)<1||dim(20)>2048)throw Error("PNG dimension budget");
+ return raw;
 }
 
 }

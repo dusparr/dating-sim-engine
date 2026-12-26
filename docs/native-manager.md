@@ -55,8 +55,7 @@ Commands:
 | import-save SLOT PROFILE_SHA | Validate an existing version-2 save JSON from stdin against the selected cached compiled profile, then publish |
 | export-save SLOT | Emit the stored version-2 JSON after checking its SHA-256 |
 
-No command invokes mod code as a native process, downloads files, extracts a
-container, opens mod-supplied filesystem paths or executes mod-provided SQL.
+No command invokes mod code as a native process, extracts an archive, opens mod-supplied host filesystem paths or executes mod-provided SQL. The trusted registry host additionally supports bounded, player-approved GitHub downloads. See [remote sources and desktop presentation](native-frontend.md).
 
 ## Library layout
 
@@ -75,7 +74,7 @@ Publish a mod simply by distributing the .dsmod file created by pack-install.
 Its name in packages is the SHA-256 of its contents. The directory and contained
 files are selected by the trusted host; a mod cannot choose its destination.
 
-- SQLite schema version 2 (transactional migration from version 1) stores package identities, canonical manifest JSON,
+- SQLite schema version 3 (transactional migration from versions 1 and 2) stores package identities, canonical manifest JSON,
   direct dependency rows keyed by package digest, a reverse-dependency index,
   compiled-profile mappings, and one active profile (digest, scenario start,
   seed), and saved-game slots pointing to immutable save and profile blobs. Identity is unique by mod ID and version. Different bytes claiming
@@ -157,8 +156,6 @@ format change is introduced. Saves still use the preexisting v2 journal format a
   the cache implementation is not a handle-pinned race-resistant sandbox.
   The more restrictive Windows approved-vault implementation is a different
   component. Native manager roots are not exposed to mods by any script API.
-- No total disk quota, automatic garbage collection, uninstall API, named
-  mod profiles (named save slots are supported), remote-origin authentication, download service, archive extraction,
-  production OS sandbox or GUI integration yet. Keep the root private and use
+- No total disk quota, automatic garbage collection, signed publisher authentication, general third-party archive extraction or production OS sandbox yet. Named loadouts, explicit removal, reviewed cleanup, GitHub download and the desktop prototype are implemented; see the separate frontend guide. Keep the root private and use
   trusted test content until platform and security reviews are completed.
-  The Python reference desktop and GitHub metadata discovery remain separate.
+  The Python reference desktop remains separate.

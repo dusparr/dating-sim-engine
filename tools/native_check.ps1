@@ -1,5 +1,5 @@
 # Trusted developer-only Windows build and full parity tests.
-# Requires locally installed CMake, MSVC, OpenSSL Crypto, SQLite3 and Python.
+# Requires locally installed CMake, MSVC, OpenSSL Crypto, SQLite3, libcurl and Python.
 [CmdletBinding()]
 param(
     [string]$BuildDir = "build",
@@ -7,6 +7,8 @@ param(
     [string]$Config = "Debug",
     [string]$OpenSSLRoot,
     [string]$SQLiteRoot,
+    [string]$CurlRoot,
+    [string]$Godot,
     [string]$ToolchainFile,
     [string]$TempRoot,
     [string]$Python = "python"
@@ -21,6 +23,7 @@ try {
     $Configure = @("-S", ".", "-B", $BuildDir)
     if ($OpenSSLRoot) { $Configure += "-DOPENSSL_ROOT_DIR=$OpenSSLRoot" }
     if ($SQLiteRoot) { $Configure += "-DSQLite3_ROOT=$SQLiteRoot" }
+    if ($CurlRoot) { $Configure += "-DCURL_ROOT=$CurlRoot" }
     if ($ToolchainFile) { $Configure += "-DCMAKE_TOOLCHAIN_FILE=$ToolchainFile" }
     & cmake @Configure
     Assert-Exit "CMake configure"
@@ -29,6 +32,7 @@ try {
     & ctest --test-dir $BuildDir -C $Config --output-on-failure
     Assert-Exit "CTest"
     $Check = @("-m", "tools.native_check", "--build-dir", $BuildDir, "--config", $Config)
+    if ($Godot) { $Check += @("--godot", $Godot) }
     if ($TempRoot) { $Check += @("--temp-root", $TempRoot) }
     & $Python @Check
     Assert-Exit "Native/Python parity and Windows vault test"

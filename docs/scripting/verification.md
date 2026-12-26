@@ -109,3 +109,30 @@ cannot be activated in either gameplay runtime. The regression verifies the
 native manager preserves the current profile when this occurs; the portable
 authoring guidance now lists the intersection of the two grammars. The
 underlying grammar mismatch has not been changed in this increment.
+
+## Native registry, named loadouts, diagnostics and Godot bridge
+
+The local GCC/C++20 strict-warning UBSan run passed 97 core, 102 gameplay,
+161 native manager integration, 11 authorized save host and 30 injected
+GitHub registry/download/loadout/cleanup assertions. The discovery test,
+52 script parity comparisons, 32 paired rejections, 3 pure exports,
+10 gameplay replays/61 complete matching snapshots, 20 bidirectional v2 saves,
+3 invalid-save rejections, 66 original/extended cross-mod schedule snapshots,
+14 malformed/corrupt package rejections and Python/POSIX vault interoperability
+also passed. A separate local run passed all 110 Python unit tests.
+
+Godot 4.8 headless opening-screen smoke and native install/activation/dialogue/
+save/restore integration smoke passed. The first integration run caught a
+trusted frontend path containing parent traversal; the native manager rejected
+it and wrote an error log. Normalizing the trusted example path fixed the
+problem, and the complete test suite passed on rerun. The native CLI tests
+confirmed successful and failed operations appear in the structured logs with
+timestamps and durations.
+
+The registry tests use injected responses rather than real HTTP traffic or
+provider accounts. Actual Windows builds, desktop interaction, live download,
+decoder isolation and direct Nexus/LoversLab authenticated downloads remain
+unverified or pending as described in the frontend guide. The Linux test
+machine used its installed SQLite 3.46.1 runtime with a temporary local C ABI
+declaration header; normal builds require the official development headers.
+No runners, Actions, hosted artifact or binary uploads were used.

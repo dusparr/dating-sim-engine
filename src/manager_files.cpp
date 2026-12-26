@@ -205,6 +205,11 @@ void publish_blob(const fs::path& staged,const fs::path& target,std::string_view
  if(fd>=0){(void)::fsync(fd);::close(fd);}
 #endif
 }
+void build_mod_entries(const std::map<std::string,std::string,std::less<>>& entries,const fs::path& target){
+ Blobs blobs;std::uint64_t total=0;
+ for(auto& [name,bytes]:entries){if(bytes.size()>max_pack_data-total)throw Error("source byte budget");total+=bytes.size();blobs.emplace(name,Blob{bytes.size(),sha256(bytes),[&bytes](const Sink& sink){sink(bytes);}});}
+ write_pack(blobs,target,"mod");
+}
 void build_mod(const fs::path& source,const fs::path& target){
  auto root=absolute_checked(source);require_directory(root);
  Blobs blobs;std::size_t visited=0;std::uint64_t total=0;

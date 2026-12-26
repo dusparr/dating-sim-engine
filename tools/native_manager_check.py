@@ -74,6 +74,18 @@ def manager_parity(exe, tmp, python_manager):
     seeded = command("activate", START, 19, roots=roots)
     expect(seeded["sha256"] == metadata["sha256"] and seeded["seed"] == 19, "seed-independent profile cache")
     expect(command("snapshot") == snapshot(game_from_pack(expected_path, START, 19)), "seeded snapshot")
+    # Godot/player-facing host protocol uses a trusted request file and emits
+    # labels plus engine-authorized actions, not arbitrary script commands.
+    request_file=tmp/"ui-request.json"
+    request_file.write_text(json.dumps({"profile":seeded["sha256"],"commands":[]}),encoding="utf-8")
+    view=command("play","--input-file",request_file)
+    expect(view["view"]["state"] == snapshot(game_from_pack(expected_path,START,19)), "UI host snapshot parity")
+    expect(bool(view["view"]["actions"]) and "location" in view["view"], "UI host actions")
+    command("play",roots={"profile":"0"*64,"commands":[]},failure=True)
+    expect(command("provider-link",roots={"provider":"nexus","game":"dating-sim","mod_id":"123"})["mode"]=="browser-authorized-import", "provider handoff")
+    events=[json.loads(line) for line in (root/"logs"/"engine-debug.jsonl").read_text(encoding="utf-8").splitlines()]
+    expect(any(e["operation"]=="play" and e["status"]=="ok" for e in events) and any(e["operation"]=="play" and e["status"]=="error" for e in events),"debug operation results")
+    expect(all("duration_ms" in e and "unix_ms" in e for e in events),"debug timestamps")
     command("activate", "sample.people.missing", 0, roots=roots, failure=True)
     command("activate", START, 0, roots={"sample.missing": "*"}, failure=True)
     expect(command("active") == seeded, "failed activation changed active")
@@ -170,7 +182,7 @@ def manager_parity(exe, tmp, python_manager):
     expect(command("versions", "test.orphan") == [], "removed blob persisted in catalog")
     # Verify actual SQLite persistence and index shape from another process.
     with sqlite3.connect(root / "manager.sqlite") as db:
-        expect(db.execute("PRAGMA user_version").fetchone() == (2,), "manager schema")
+        expect(db.execute("PRAGMA user_version").fetchone() == (3,), "manager schema")
         expect(db.execute("SELECT count(*) FROM packages").fetchone() == (len(rebuilt),), "SQLite catalog row count")
         expect(db.execute("SELECT count(*) FROM compiled").fetchone() == (1,), "SQLite compiled index")
         expect(db.execute("SELECT digest FROM active").fetchone() == (seeded["sha256"],), "SQLite active pointer")
@@ -269,6 +281,9 @@ def manager_parity(exe, tmp, python_manager):
     # A schema-1 library migrates without losing installed/active metadata.
     with sqlite3.connect(imported / "manager.sqlite") as db:
         db.execute("DROP TABLE save_slots")
+        db.execute("DROP TABLE remote_mods")
+        db.execute("DROP TABLE registry_state")
+        db.execute("DROP TABLE loadouts")
         db.execute("PRAGMA user_version=1")
     expect(command("saves", directory=imported) == [], "schema 1 -> 2 save migration")
     expect(command("active", directory=imported) == metadata, "schema migration preserved active")

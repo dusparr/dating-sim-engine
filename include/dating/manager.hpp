@@ -1,5 +1,6 @@
 #pragma once
 #include "dating/life.hpp"
+#include "dating/registry.hpp"
 #include <memory>
 
 namespace dating {
@@ -40,6 +41,21 @@ public:
  ActiveProfile activate(const Roots&,std::string_view start,std::int64_t seed=0);
  ActiveProfile active() const;
  LifeGame load() const;
+ LifeGame load_profile(const ActiveProfile&)const;
+ // Host-only registry and library administration.
+ Json update_registry(std::string_view repository,const RegistryFetch& fetch=github_fetch);
+ Json registry()const;
+ Json remote_plan(const Roots&)const;
+ Json install_remote(const Roots&,std::string_view approved_token,const RegistryFetch& fetch=github_fetch);
+ Json loadouts()const;
+ Json remember_loadout(std::string_view name);
+ ActiveProfile activate_loadout(std::string_view name);
+ void forget_loadout(std::string_view name);
+ void forget_save(std::string_view name);
+ void remove_package(std::string_view digest);
+ Json cleanup(bool apply=false);
+ std::string trusted_png(std::string_view profile,std::string_view entry)const;
+
  // Explicit trusted-host save slots; preserve the original compiled profile.
  // Import is inert v2 JSON, verified by replay before publishing.
  std::vector<SaveSlot> saves() const;
@@ -48,7 +64,7 @@ public:
  std::string export_save(std::string_view slot) const;
  // Only a separately authorized player-facing host may set allow_vault.
  // Replay is in memory and never opens or flushes the external vault.
- LifeGame restore_save(std::string_view slot,bool allow_vault=false) const;
+ LifeGame restore_save(std::string_view slot,bool allow_vault=false,std::string_view expected_digest={}) const;
 };
 Json installed_summaries(const std::vector<InstalledMod>&);
 }

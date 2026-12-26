@@ -93,6 +93,7 @@ public:
  std::string dialogue_text()const;
  Json calendar()const;
  Json snapshot()const;
+ Json player_view()const;
  const Trace& command(const Json& command);
  const Json::Array& journal()const{return journal_;}
  // Trusted host authorization only, before the first command. No script sees a path.

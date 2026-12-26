@@ -104,6 +104,7 @@ def main():
     parser.add_argument("--sanitize", action="store_true", help="enable UBSan in direct compiler mode")
     parser.add_argument("--build-dir", type=Path, help="use locally built CMake executables rather than invoking a compiler")
     parser.add_argument("--config", default="Debug", help="CMake configuration (default: Debug)")
+    parser.add_argument("--godot", type=Path, help="optional local Godot executable for native frontend integration smoke")
     parser.add_argument("--temp-root", type=Path, help="existing local directory for temporary fixtures")
     args = parser.parse_args()
     if args.build_dir and (args.sqlite_include or args.sqlite_library):
@@ -114,7 +115,7 @@ def main():
         parser.error("on Windows, first build with CMake/MSVC, then pass --build-dir; see docs/native-port.md")
     with tempfile.TemporaryDirectory(prefix="dating-native-", dir=args.temp_root) as tmp:
         tmp = Path(tmp).absolute()
-        names = ("native_core_test", "discovery_test", "dating_inspect", "native_game_test", "native_script_driver", "dating_replay", "dating_manager", "native_save_host_test")
+        names = ("native_core_test", "discovery_test", "dating_inspect", "native_game_test", "native_script_driver", "dating_replay", "dating_manager", "native_save_host_test", "native_registry_host_test")
         if args.build_dir:
             base = args.build_dir.resolve()
             suffix = ".exe" if os.name == "nt" else ""
@@ -124,7 +125,7 @@ def main():
                     if path.is_file():
                         return path
                 raise FileNotFoundError(f"missing CMake executable {name+suffix} in {base/args.config} or {base}")
-            test, discovery, exe, game, script, replay, native_manager, save_host = map(find, names)
+            test, discovery, exe, game, script, replay, native_manager, save_host, registry_host = map(find, names)
         else:
             flags = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
                      "-I", REPO/"include", "-g", "-O1"]
@@ -133,16 +134,17 @@ def main():
             sqlite_link = [args.sqlite_library.resolve()] if args.sqlite_library else ["-lsqlite3"]
             if args.sanitize:
                 flags += ["-fsanitize=undefined", "-fno-sanitize-recover=all"]
-            sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name not in ("native_inspect.cpp", "native_replay.cpp", "native_manager.cpp", "manager.cpp", "manager_files.cpp"))
+            sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name not in ("native_inspect.cpp", "native_replay.cpp", "native_manager.cpp", "manager.cpp", "manager_files.cpp", "registry.cpp"))
             run(args.cxx, *flags, "-c", *sources, cwd=tmp)
             objects = sorted(tmp.glob("*.o"))
-            test, discovery, exe, game, script, replay, native_manager, save_host = (tmp/name for name in names)
+            test, discovery, exe, game, script, replay, native_manager, save_host, registry_host = (tmp/name for name in names)
             for source, target in [(REPO/"tests/native_core.cpp", test), (REPO/"src/native_inspect.cpp", exe), (REPO/"tests/native_game.cpp", game), (REPO/"tests/native_script_driver.cpp", script), (REPO/"src/native_replay.cpp", replay)]:
                 run(args.cxx, *flags, source, *objects, "-lcrypto", "-o", target)
-            run(args.cxx, *flags, "-c", REPO/"src/manager.cpp", REPO/"src/manager_files.cpp", cwd=tmp)
-            management = [tmp/"manager.o", tmp/"manager_files.o"]
-            run(args.cxx, *flags, REPO/"src/native_manager.cpp", *management, *objects, "-lcrypto", *sqlite_link, "-o", native_manager)
-            run(args.cxx, *flags, REPO/"tests/native_save_host.cpp", *management, *objects, "-lcrypto", *sqlite_link, "-o", save_host)
+            run(args.cxx, *flags, "-c", REPO/"src/manager.cpp", REPO/"src/manager_files.cpp", REPO/"src/registry.cpp", cwd=tmp)
+            management = [tmp/"manager.o", tmp/"manager_files.o", tmp/"registry.o"]
+            run(args.cxx, *flags, REPO/"src/native_manager.cpp", *management, *objects, "-lcrypto", "-lcurl", *sqlite_link, "-o", native_manager)
+            run(args.cxx, *flags, REPO/"tests/native_save_host.cpp", *management, *objects, "-lcrypto", "-lcurl", *sqlite_link, "-o", save_host)
+            run(args.cxx, *flags, REPO/"tests/native_registry_host.cpp", *management, *objects, "-lcrypto", "-lcurl", *sqlite_link, "-o", registry_host)
             run(args.cxx, *flags, REPO/"tests/discovery.cpp", "-o", discovery)
         run(test)
         run(discovery)
@@ -171,6 +173,9 @@ def main():
         approved = tmp/"save-host-vault"
         approved.mkdir()
         run(save_host, tmp/"native-manager-日本語", approved)
+        run(registry_host, tmp/"registry-host", ROOT)
+        if args.godot:
+            run(args.godot.resolve(), "--headless", "--path", REPO/"presentation", "--", "--manager", native_manager, "--library", tmp/"godot-ui-library", "--integration-smoke", timeout=120)
         ticks = [0, 479, 480, 719, 720, 735, 1079, 1080, 5*1440+480, 6*1440+480, 7*1440+480]
         seeds = [0, 1, 999]
         count = compare(exe, manager, ticks, seeds)

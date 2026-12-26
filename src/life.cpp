@@ -331,6 +331,54 @@ Json LifeGame::snapshot()const{
   {"stats",Json(std::move(stats))},{"relationships",Json(std::move(rels))},{"items",Json(std::move(items))},{"calendar",calendar()},{"session",std::move(sess)},
   {"choices",strings(choices())},{"dialogue",Json(dialogue_text())},{"active",strings(active)},{"suspended",strings(suspended)},{"last_minigame",last_minigame_},{"trace",Json(trace_)}});
 }
+Json LifeGame::player_view()const{
+ std::map<std::string,const Json*,std::less<>> presentation;
+ for(auto& [id,row]:content_->records("presentation"))presentation.emplace(str(row.at("entity")),&row);
+ auto name=[&](const std::string& id){auto found=presentation.find(id);return found==presentation.end()?id:str(found->second->at("name"));};
+ auto color=[&](const std::string& id){auto found=presentation.find(id);return found==presentation.end()||!found->second->get("color")?std::string("#39465d"):str(found->second->at("color"));};
+ auto image=[&](const std::string& id,std::string_view role){
+  auto found=presentation.find(id);if(found==presentation.end())return std::string();
+  auto* asset=found->second->get(role);
+  if(role=="portrait")if(auto expressions=found->second->get("expressions"))for(auto tag:{"ANGRY","HAPPY","EMBARRASSED","TIRED"}){
+   std::string key(tag);for(auto& c:key)c=static_cast<char>(c-'A'+'a');
+   if(world.data.tags.matches(id,{{tag},{},{},false}))if(auto expression=expressions->get(key)){asset=expression;break;}
+  }
+  return asset?"mods/"+world.data.owner_of(id)+"/"+str(*asset):std::string();
+ };
+ Json::Array actions,stats,people;
+ auto add=[&](std::string label,Json::Object command){if(actions.size()<128)actions.emplace_back(Json::Object{{"label",Json(std::move(label))},{"command",Json(std::move(command))}});};
+ auto current=location().value_or("");auto speaker=session_?session_->partner:std::string();
+ if(session_){
+  const auto& s=*session_;auto& a=content_->record("activities",s.activity);
+  for(auto& choice:choices()){
+   auto caption=choice;
+   if(s.mini){for(auto& c:content_->record("minigames",str(a.at("minigame"))).at("choices").as<Json::Array>())if(str(c.at("id"))==choice)caption=str(c.at("text"));}
+   else if(s.node){for(auto& c:content_->dialogue(str(a.at("dialogue"))).node(*s.node).choices)if(c.id==choice)caption=c.text;}
+   add(caption,{{"op",Json("choose")},{"choice",Json(choice)}});
+  }
+ }
+ for(auto& [id,a]:world.active)if(id.starts_with("runtime.activity.")&&contains(a.participants,player)){add("Resolve interruption",{{"op",Json("resolve")}});break;}
+ if(!busy()){
+  add("Wait 30 minutes",{{"op",Json("wait")},{"minutes",Json(std::int64_t(30))}});
+  std::vector<std::string> reachable{current};
+  for(auto& [id,r]:content_->records("routes"))if(str(r.at("from"))==current){
+   auto to=str(r.at("to"));add("Travel to "+name(to)+" ("+std::to_string(r.at("minutes").as<std::int64_t>())+"m)",{{"op",Json("travel")},{"route",Json(id)}});
+   if(reachable.size()<16)reachable.push_back(to);
+  }
+  auto nearby=world.nearby(player);
+  for(std::size_t i=0;i<nearby.size()&&i<16&&actions.size()<128;++i){
+   auto& partner=nearby[i];people.emplace_back(name(partner));
+   for(auto& id:available(partner))add(name(partner)+": "+str(content_->record("activities",id).at("name")),{{"op",Json("start")},{"activity",Json(id)},{"partner",Json(partner)}});
+   for(auto& loc:reachable)if(can_enter(loc)&&actions.size()<128)for(auto& activity:available(partner,loc,true)){
+    auto& a=content_->record("activities",activity);if(!a.at("appointment_only").as<bool>())continue;
+    add("Book "+str(a.at("name"))+" with "+name(partner)+" at "+name(loc)+" (+4h)",{{"op",Json("book")},{"activity",Json(activity)},{"partner",Json(partner)},{"location",Json(loc)},{"tick",Json(tick()+240)}});
+   }
+  }
+ }
+ for(auto& [id,s]:content_->records("stats"))stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",stat(player,id)}});
+ for(auto& [id,s]:content_->records("items"))if(auto count=item_count(player,id);count)stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",Json(count)}});
+ return Json(Json::Object{{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
+}
 void LifeGame::execute(const Json& c,Fuel& fuel){
  auto op=str(c.at("op"));
  if(op=="travel"){fields(c,{"op","route"});travel(str(c.at("route")));}

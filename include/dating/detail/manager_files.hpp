@@ -28,6 +28,7 @@ public:
 };
 // Publish only a digest-named verified file. Never replace a different blob.
 void publish_blob(const fs::path& staged,const fs::path& target,std::string_view digest);
+void build_mod_entries(const std::map<std::string,std::string,std::less<>>&,const fs::path& target);
 void build_mod(const fs::path& source,const fs::path& target);
 // Sources are digest-named cache blobs; lock document is the version-1 schema.
 void build_profile(const fs::path& cache,const Json& lock,const fs::path& target);

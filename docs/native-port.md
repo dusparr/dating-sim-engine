@@ -6,7 +6,7 @@ The C++20 engine is now a headless gameplay candidate, running existing packed c
 
 Windows 10/11 is the primary deployment target; Linux remains a development/test target. The native Windows vault backend has been implemented, but has not been compiled or run on Windows yet.
 
-Requirements: C++20 compiler, OpenSSL development library (libcrypto), SQLite3 development library (3.35+), Python 3 for parity fixtures; CMake 3.20+ for the normal build.
+Requirements: C++20 compiler, OpenSSL development library (libcrypto), SQLite3 development library (3.35+), libcurl development library, Python 3 for parity fixtures; CMake 3.20+ for the normal build.
 
 ```sh
 cmake -S . -B build
@@ -14,13 +14,13 @@ cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-On Windows, from Developer PowerShell for Visual Studio, with locally installed compatible OpenSSL and SQLite3 development packages:
+On Windows, from Developer PowerShell for Visual Studio, with locally installed compatible OpenSSL, SQLite3 and libcurl development packages:
 
 ```powershell
-.\tools\native_check.ps1 -OpenSSLRoot "C:\path\to\openssl" -SQLiteRoot "C:\path\to\sqlite"
+.\tools\native_check.ps1 -OpenSSLRoot "C:\path\to\openssl" -SQLiteRoot "C:\path\to\sqlite" -CurlRoot "C:\path\to\curl"
 ```
 
-If a local vcpkg toolchain and matching OpenSSL and SQLite3 packages are already installed, pass the toolchain instead:
+If a local vcpkg toolchain and matching OpenSSL, SQLite3 and libcurl packages are already installed, pass the toolchain instead:
 
 ```powershell
 .\tools\native_check.ps1 -ToolchainFile "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
@@ -96,7 +96,7 @@ The restore command denies saves with vault data; only a trusted host that has s
 | `dating/manager.hpp` | Trusted local host: SQLite manifest/reverse-dependency index, content-addressed install and refresh, streamed packing, transactional compiled profile activation and content-addressed managed save slots |
 | `discovery.hpp` | Existing bounded cycle-safe catalog traversal skeleton |
 
-The native loader consumes existing .dsmod and .dspack containers. Both native and Python paths create and install packs. Python still resolves live registry sources and presents the desktop. See [native mod library](native-manager.md) for native commands, migration, limits and trust assumptions. Native and Python can use the existing version-2 journal format for shared-write profiles with matching content, seed, manifest dependencies and full-package fingerprint. Mod authors do not need a new format or C++ compiler. The native loader rejects non-integer JSON numbers and malformed Unicode, sets a cumulative 64 MiB world/life document read budget, and applies a 128-mod profile limit.
+The native loader consumes existing .dsmod and .dspack containers. Both native and Python paths create and install packs. The native host now supports commit-pinned GitHub registry discovery/download and a Godot desktop frontend; the reference Python desktop remains available. See [native mod library](native-manager.md) for native commands, migration, limits and trust assumptions. Native and Python can use the existing version-2 journal format for shared-write profiles with matching content, seed, manifest dependencies and full-package fingerprint. Mod authors do not need a new format or C++ compiler. The native loader rejects non-integer JSON numbers and malformed Unicode, sets a cumulative 64 MiB world/life document read budget, and applies a 128-mod profile limit.
 
 ## Script portability
 
@@ -114,11 +114,23 @@ The native vault accepts an explicitly approved initial snapshot through a trust
 
 The native parser and VM are new implementations, not audited security boundaries. Sanitizer tests, deterministic mutation smoke tests and parity cases are evidence, not comprehensive proof of memory safety or exact compatibility. Production needs process isolation, resource/time limits, fuzzing, reviewed parsers and asset-decoder limits before treating untrusted downloaded content as safe.
 
+## Current desktop and remote-source increment
+
+See [native frontend and remote sources](native-frontend.md) for the opening
+mod-library screen, native gameplay bridge, account-mediated provider handoffs,
+named exact loadouts, cache maintenance, debug logs and manual test checklist.
+The Godot UI uses a trusted native host executable and passes bounded JSON
+requests; mods never supply Godot scripts or resources. The headless native host
+remains independently usable.
+
 ## Next migration increments
 
-1. Integrate the implemented managed save slots with player-facing UI and explicit vault authorization; extend the local installer/index/packer with named mod profiles, removal, disk quotas, garbage collection and remote-origin tracking. Keep Python authoring/packing usable.
-2. Implement provider browsing, user-approved downloading, recursive GitHub registry traversal, compatibility checks and the mod-library UI. Nexus and LoversLab integration remain separate from the existing local flow.
-3. Bind the native gameplay core to the production visual-novel presentation layer; expose only bounded capabilities. Port the player-facing vault authorization and flush controls, using the native Windows/POSIX backend after Windows testing and review.
-4. Expand golden traces, adversarial fuzzing, performance profiling and Windows/Linux builds before replacing Python as the default runtime.
+1. Run real Windows builds and public GitHub transport tests; review provider API
+   integrations and account consent. Nexus/LoversLab currently use browser-authorized import.
+2. Replace the prototype command-journal replay bridge with a persistent native
+   session; integrate the player-approved storage picker and safe flush.
+3. Isolate image/audio decoding before enabling downloaded artwork by default.
+4. Expand performance profiling, fuzzing and security review; verify the UI on
+   actual Windows desktop hardware.
 
-No runners, Actions workflows, binary releases or uploaded artifacts are added by this migration.
+No runners, Actions workflows, binary releases or uploaded artifacts are added.

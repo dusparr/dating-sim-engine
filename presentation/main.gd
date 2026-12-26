@@ -1,0 +1,610 @@
+extends Control
+# The only executable launched is the trusted, player-configured engine host.
+# Mod data is passed as JSON, never evaluated as GDScript, shell, or resources.
+const BG = Color("#111724")
+const PANEL = Color("#202b3b")
+const ACCENT = Color("#c9868c")
+const LIGHT = Color("#f0e9eb")
+const MUTED = Color("#aab5c7")
+var engine_path: String
+var library: String
+var status: Label
+var page: VBoxContainer
+var header: HBoxContainer
+var worker: Thread
+var done_callback: Callable
+var busy := false
+var root_text: TextEdit
+var registry_repo: LineEdit
+var installed_list: ItemList
+var remote_list: ItemList
+var loadout_list: ItemList
+var saves_list: ItemList
+var installed := []
+var remote := []
+var loadouts := []
+var saves := []
+var scenario: LineEdit
+var seed_field: LineEdit
+var confirm: ConfirmationDialog
+var confirm_action: Callable
+var pick: FileDialog
+var pick_action: Callable
+var command_queue: Array = []
+var base_slot := ""
+var base_digest := ""
+var profile := ""
+var commands: Array = []
+var committed_commands: Array = []
+var current_view: Dictionary = {}
+var trusted_images := false
+var stage_bg: TextureRect
+var portrait: TextureRect
+var smoke := false
+var integration_smoke := false
+var pending_images: Array = []
+var log_path: String
+
+func _ready() -> void:
+	var default_exe := "dating_manager.exe" if OS.get_name() == "Windows" else "dating_manager"
+	engine_path = ProjectSettings.globalize_path("res://../build/Debug/" + default_exe).simplify_path()
+	if not FileAccess.file_exists(engine_path):
+		engine_path = ProjectSettings.globalize_path("res://../build/" + default_exe).simplify_path()
+	library = ProjectSettings.globalize_path("user://native-library")
+	var args := OS.get_cmdline_user_args()
+	for i in range(args.size()):
+		if args[i] == "--manager" and i+1 < args.size():
+			engine_path = args[i+1]
+		if args[i] == "--library" and i+1 < args.size():
+			library = args[i+1]
+		if args[i] == "--smoke":
+			smoke = true
+		if args[i] == "--integration-smoke":
+			integration_smoke = true
+	log_path = ProjectSettings.globalize_path("user://ui-debug.log")
+	var t := Theme.new()
+	t.default_font_size = 16
+	for kind in ["Button","Label","LineEdit","TextEdit","ItemList","CheckButton"]:
+		t.set_color("font_color",kind,LIGHT)
+	t.set_color("font_hover_color","Button",LIGHT)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = PANEL
+	normal.set_corner_radius_all(8)
+	normal.content_margin_left=10
+	normal.content_margin_right=10
+	normal.content_margin_top=8
+	normal.content_margin_bottom=8
+	t.set_stylebox("normal","Button",normal)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color=Color("#394458")
+	t.set_stylebox("hover","Button",hover)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color=Color("#784e64")
+	t.set_stylebox("pressed","Button",pressed)
+	theme=t
+	var backdrop:=ColorRect.new()
+	backdrop.color=BG
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+	var margin:=MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left","right","top","bottom"]:
+		margin.add_theme_constant_override("margin_"+side,22)
+	add_child(margin)
+	var shell:=VBoxContainer.new()
+	shell.add_theme_constant_override("separation",14)
+	margin.add_child(shell)
+	header=HBoxContainer.new()
+	shell.add_child(header)
+	var logo:=label("Dating Sim Engine",26)
+	logo.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	header.add_child(logo)
+	btn(header,"Mod library",show_library)
+	btn(header,"Play",start_active)
+	btn(header,"Debug logs",open_logs)
+	btn(header,"Settings",settings)
+	var scroll:=ScrollContainer.new()
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	shell.add_child(scroll)
+	page=VBoxContainer.new()
+	page.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation",12)
+	scroll.add_child(page)
+	status=label("Choose mods to begin.",15,MUTED)
+	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	shell.add_child(status)
+	confirm=ConfirmationDialog.new()
+	add_child(confirm)
+	confirm.confirmed.connect(func(): if confirm_action.is_valid(): confirm_action.call())
+	pick=FileDialog.new()
+	pick.access=FileDialog.ACCESS_FILESYSTEM
+	pick.use_native_dialog=true
+	add_child(pick)
+	pick.file_selected.connect(func(p): if pick_action.is_valid(): pick_action.call(p))
+	pick.dir_selected.connect(func(p): if pick_action.is_valid(): pick_action.call(p))
+	get_tree().set_auto_accept_quit(false)
+	show_library()
+	if smoke:
+		# This proves the Godot control tree builds, independently of native binaries.
+		assert(is_instance_valid(installed_list) and is_instance_valid(remote_list))
+		print("Dating frontend smoke: opening library rendered")
+		get_tree().quit(0)
+	elif integration_smoke:
+		integration_install.call_deferred()
+	else:
+		refresh_library()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if busy:
+			status.text="An engine operation is running. Wait for it to finish before closing."
+		else:
+			get_tree().quit()
+
+func label(text: String, size: int=16, color: Color=LIGHT) -> Label:
+	var l:=Label.new()
+	l.text=text
+	l.add_theme_font_size_override("font_size",size)
+	l.add_theme_color_override("font_color",color)
+	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+func btn(parent: Node, text: String, action: Callable) -> Button:
+	var b:=Button.new()
+	b.text=text
+	b.pressed.connect(func(): if not busy: action.call())
+	parent.add_child(b)
+	return b
+
+func clear_page() -> void:
+	for child in page.get_children():
+		page.remove_child(child)
+		child.queue_free()
+
+func hrow(parent: Node) -> HBoxContainer:
+	var row:=HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	parent.add_child(row)
+	return row
+
+func section(parent: Node,title: String) -> VBoxContainer:
+	var panel:=PanelContainer.new()
+	var style:=StyleBoxFlat.new()
+	style.bg_color=Color("#192233")
+	style.set_corner_radius_all(12)
+	style.content_margin_left=14
+	style.content_margin_right=14
+	style.content_margin_top=12
+	style.content_margin_bottom=12
+	panel.add_theme_stylebox_override("panel",style)
+	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(panel)
+	var box:=VBoxContainer.new()
+	box.add_theme_constant_override("separation",8)
+	panel.add_child(box)
+	box.add_child(label(title,20))
+	return box
+
+func line(parent: Node,value: String,placeholder: String) -> LineEdit:
+	var input:=LineEdit.new()
+	input.text=value
+	input.placeholder_text=placeholder
+	input.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(input)
+	return input
+
+func ui_log(operation: String, result: String) -> void:
+	var f:=FileAccess.open(log_path,FileAccess.READ_WRITE if FileAccess.file_exists(log_path) else FileAccess.WRITE)
+	if f:
+		if f.get_length()>1024*1024:
+			f.close()
+			f=FileAccess.open(log_path,FileAccess.WRITE)
+		if f:
+			f.seek_end()
+			f.store_line(JSON.stringify({"unix":int(Time.get_unix_time_from_system()),"operation":operation,"result":result.left(300)}))
+
+# JSON parser numbers are doubles in Godot; engine protocol allows integers only.
+func integral(v: Variant) -> Variant:
+	if v is float and v==floor(v) and abs(v)<9007199254740992:
+		return int(v)
+	if v is Array:
+		var out:= []
+		for a in v: out.append(integral(a))
+		return out
+	if v is Dictionary:
+		var out:= {}
+		for k in v: out[k]=integral(v[k])
+		return out
+	return v
+
+func invoke(cmd: String, args: Array=[], payload: Variant=null, callback: Callable=Callable()) -> void:
+	if busy: return
+	if not FileAccess.file_exists(engine_path):
+		status.text="Build dating_manager locally, then choose its path under Settings."
+		ui_log(cmd,"native executable not found")
+		if integration_smoke: get_tree().quit(1)
+		return
+	busy=true
+	status.text="Working: "+cmd+"…"
+	ui_log(cmd,"begin")
+	done_callback=callback
+	var argv:=PackedStringArray([library,cmd])
+	for arg in args: argv.append(str(arg))
+	var request_path:=""
+	if payload!=null:
+		request_path=ProjectSettings.globalize_path("user://request-"+str(OS.get_process_id())+".json")
+		var f:=FileAccess.open(request_path,FileAccess.WRITE)
+		if not f:
+			busy=false
+			status.text="Unable to create local engine request."
+			ui_log(cmd,"request file failure")
+			if integration_smoke: get_tree().quit(1)
+			return
+		f.store_string(JSON.stringify(integral(payload)))
+		f.close()
+		argv.append("--input-file")
+		argv.append(request_path)
+	worker=Thread.new()
+	var err:=worker.start(_run_host.bind(engine_path,argv,request_path,cmd))
+	if err!=OK:
+		busy=false
+		if not request_path.is_empty(): DirAccess.remove_absolute(request_path)
+		status.text="Could not start engine worker."
+		ui_log(cmd,"worker start failure")
+		if integration_smoke: get_tree().quit(1)
+
+func _run_host(executable: String, argv: PackedStringArray, request_path: String, cmd: String) -> void:
+	var output: Array=[]
+	var code:=OS.execute(executable,argv,output,true,false)
+	if not request_path.is_empty(): DirAccess.remove_absolute(request_path)
+	var body:=""
+	for part in output: body+=str(part)
+	_host_finished.call_deferred(cmd,code,body)
+
+func _host_finished(cmd: String,code: int,body: String) -> void:
+	worker.wait_to_finish()
+	worker=null
+	busy=false
+	if code!=0:
+		status.text=("Engine rejected "+cmd+": "+body.strip_edges()).left(600)
+		ui_log(cmd,"exit "+str(code)+": "+body.left(250))
+		command_queue.clear()
+		pending_images.clear()
+		if cmd=="play": commands=committed_commands.duplicate(true)
+		if integration_smoke: get_tree().quit(1)
+		return
+	var data: Variant=JSON.parse_string(body)
+	if data==null:
+		status.text="Invalid response from native engine."
+		ui_log(cmd,"invalid response")
+		if cmd=="play": commands=committed_commands.duplicate(true)
+		if integration_smoke: get_tree().quit(1)
+		return
+	status.text=cmd+" completed."
+	ui_log(cmd,"ok")
+	if done_callback.is_valid():
+		var cb:=done_callback
+		done_callback=Callable()
+		cb.call(data)
+
+func ask(title: String,body: String,action: Callable) -> void:
+	confirm.title=title
+	confirm.dialog_text=body
+	confirm_action=action
+	confirm.popup_centered(Vector2i(540,240))
+
+func choose_file(directory: bool,action: Callable) -> void:
+	pick_action=action
+	pick.file_mode=FileDialog.FILE_MODE_OPEN_DIR if directory else FileDialog.FILE_MODE_OPEN_FILE
+	pick.filters=[] if directory else PackedStringArray(["*.dsmod ; data-only mod package","* ; All files"])
+	pick.popup_centered_ratio(0.75)
+
+func settings() -> void:
+	clear_page()
+	var box:=section(page,"Trusted host settings")
+	box.add_child(label("Native engine executable",14,MUTED))
+	var exe:=line(box,engine_path,"Build output path")
+	box.add_child(label("Private library directory",14,MUTED))
+	var lib:=line(box,library,"Dedicated local folder")
+	var row:=hrow(box)
+	btn(row,"Apply",func(): engine_path=exe.text;library=lib.text;show_library();refresh_library())
+	var images:=CheckButton.new()
+	images.text="Decode PNG artwork from profiles I trust"
+	images.button_pressed=trusted_images
+	images.toggled.connect(func(value): trusted_images=value)
+	box.add_child(images)
+	box.add_child(label("Untrusted artwork remains disabled by default. Enable only for content you trust; image decoding has not been isolated.",14,MUTED))
+	box.add_child(label("Native log: "+library.path_join("logs/engine-debug.jsonl"),14,MUTED))
+	box.add_child(label("UI log: "+log_path,14,MUTED))
+	btn(box,"Open UI log folder",func(): OS.shell_open(log_path.get_base_dir()))
+
+func open_logs() -> void:
+	var dir:=library.path_join("logs")
+	if DirAccess.dir_exists_absolute(dir):
+		OS.shell_open(dir)
+	else:
+		OS.shell_open(log_path.get_base_dir())
+	status.text="Share engine-debug.jsonl, engine-debug.previous.jsonl and ui-debug.log after reviewing them."
+
+func show_library() -> void:
+	clear_page()
+	var top:=hrow(page)
+	top.add_child(label("Mod library",32))
+	btn(top,"Refresh",refresh_library)
+	btn(top,"Install demo",install_demo)
+	btn(top,"Import package",func(): choose_file(false,func(p): invoke("install",[p],null,func(_v): refresh_library())))
+	btn(top,"Pack source folder",func(): choose_file(true,func(p): invoke("pack-install",[p],null,func(_v): refresh_library())))
+	var columns:=hrow(page)
+	var left:=section(columns,"Installed")
+	installed_list=ItemList.new()
+	installed_list.custom_minimum_size=Vector2(440,210)
+	installed_list.select_mode=ItemList.SELECT_MULTI
+	left.add_child(installed_list)
+	var controls:=hrow(left)
+	btn(controls,"Select as roots",local_roots)
+	btn(controls,"Remove selected",remove_selected)
+	var right:=section(columns,"GitHub registry")
+	registry_repo=line(right,"dusparr/dating-sim-github-locations","owner/repository")
+	btn(right,"Discover",func(): invoke("registry-refresh",[registry_repo.text],null,func(_v): fetch_registry()))
+	remote_list=ItemList.new()
+	remote_list.custom_minimum_size=Vector2(440,165)
+	remote_list.select_mode=ItemList.SELECT_MULTI
+	right.add_child(remote_list)
+	btn(right,"Select as roots",remote_roots)
+	var root_panel:=section(page,"Compatibility and activation")
+	root_text=TextEdit.new()
+	root_text.custom_minimum_size.y=70
+	root_text.text='{"sample.social":"*"}'
+	root_panel.add_child(root_text)
+	var action_row:=hrow(root_panel)
+	btn(action_row,"Check installed",func(): var roots=read_roots();if roots!=null: invoke("plan",[],roots,show_plan))
+	btn(action_row,"Review remote downloads",review_download)
+	scenario=line(root_panel,"sample.people.harbor","Starting scenario ID")
+	seed_field=line(root_panel,"0","Seed")
+	btn(root_panel,"Activate and play",activate_selected)
+	var providers:=section(page,"Other mod providers")
+	var provrow:=hrow(providers)
+	var game:=line(provrow,"dating-sim","Nexus game")
+	var mod:=line(provrow,"","Mod ID")
+	btn(provrow,"Open Nexus files",func(): invoke("provider-link",[],{"provider":"nexus","game":game.text,"mod_id":mod.text},open_provider))
+	var llrow:=hrow(providers)
+	var file:=line(llrow,"","LoversLab file ID or ID-slug")
+	btn(llrow,"Open LoversLab file",func(): invoke("provider-link",[],{"provider":"loverslab","file":file.text},open_provider))
+	providers.add_child(label("Use the provider's account/download flow, then import the downloaded .dsmod or a trusted data-only source folder.",14,MUTED))
+	var bottom:=hrow(page)
+	var loads:=section(bottom,"Named loadouts")
+	loadout_list=ItemList.new()
+	loadout_list.custom_minimum_size=Vector2(440,110)
+	loads.add_child(loadout_list)
+	var lname:=line(loads,"","Loadout name")
+	btn(loads,"Remember active",func(): invoke("remember",[lname.text],null,func(_v): refresh_lists()))
+	btn(loads,"Activate selected",func(): var idx=loadout_list.get_selected_items();if not idx.is_empty(): invoke("use-loadout",[loadouts[idx[0]].name],null,func(_v): start_active()))
+	btn(loads,"Forget selected",func(): var idx=loadout_list.get_selected_items();if not idx.is_empty(): ask("Forget loadout","Remove this saved configuration?",func(): invoke("forget-loadout",[loadouts[idx[0]].name],null,func(_v): refresh_lists())))
+	var storage:=section(bottom,"Saves and cache")
+	saves_list=ItemList.new()
+	saves_list.custom_minimum_size=Vector2(440,110)
+	storage.add_child(saves_list)
+	btn(storage,"Restore selected",restore_selected)
+	btn(storage,"Forget selected",func(): var idx=saves_list.get_selected_items();if not idx.is_empty(): ask("Forget save","Remove the selected save slot? Its blob can be cleaned later.",func(): invoke("forget-save",[saves[idx[0]].name],null,func(_v): refresh_lists())))
+	btn(storage,"Review cache cleanup",func(): invoke("cleanup-preview",[],null,func(data): ask("Remove unused cached data",str(data.files.size())+" unreferenced files, "+str(data.bytes)+" bytes. Active and saved profiles are retained.",func(): invoke("cleanup",[],null,func(_v): refresh_lists()))))
+	populate_lists()
+
+func populate_lists() -> void:
+	if not is_instance_valid(installed_list): return
+	installed_list.clear()
+	for m in installed: installed_list.add_item(m.id+"  ·  "+m.version)
+	remote_list.clear()
+	for m in remote: remote_list.add_item(m.manifest.id+"  ·  "+m.manifest.version+"  ·  "+m.repository)
+	loadout_list.clear()
+	for m in loadouts: loadout_list.add_item(m.name+"  ·  "+m.start)
+	saves_list.clear()
+	for m in saves: saves_list.add_item(m.name+"  ·  "+m.profile_sha256.substr(0,8))
+
+func refresh_library() -> void:
+	invoke("list",[],null,func(data): installed=data;populate_lists();fetch_registry())
+
+func fetch_registry() -> void:
+	invoke("registry",[],null,func(data): remote=data.mods;populate_lists();refresh_lists())
+
+func refresh_lists() -> void:
+	invoke("loadouts",[],null,func(data): loadouts=data;populate_lists();invoke("saves",[],null,func(v): saves=v;populate_lists()))
+
+func local_roots() -> void:
+	var roots:={}
+	for idx in installed_list.get_selected_items(): roots[installed[idx].id]=installed[idx].version
+	root_text.text=JSON.stringify(roots)
+
+func remote_roots() -> void:
+	var roots:={}
+	for idx in remote_list.get_selected_items(): roots[remote[idx].manifest.id]=remote[idx].manifest.version
+	root_text.text=JSON.stringify(roots)
+
+func read_roots() -> Variant:
+	var data: Variant=JSON.parse_string(root_text.text)
+	if not data is Dictionary or data.is_empty():
+		status.text="Enter a JSON object of mod IDs to version constraints."
+		return null
+	return data
+
+func show_plan(data: Variant) -> void:
+	var lines: PackedStringArray=[]
+	for row in data: lines.append(row.id+" "+row.version)
+	ask("Compatible selection","\n".join(lines),func(): pass)
+
+func review_download() -> void:
+	var roots: Variant=read_roots()
+	if roots==null: return
+	invoke("remote-plan",[],roots,func(data):
+		var lines: PackedStringArray=[]
+		for row in data.packages:
+			lines.append(row.id+" "+row.version+(" (installed)" if row.has("installed") else " — "+row.source.repository+" @ "+row.source.commit.substr(0,8)))
+		ask("Approve exact download plan","\n".join(lines),func(): invoke("remote-install",[],{"roots":roots,"token":data.token},func(_v): refresh_library()))
+	)
+
+func open_provider(data: Dictionary) -> void:
+	var url: String=data.url
+	if url.begins_with("https://www.nexusmods.com/") or url.begins_with("https://www.loverslab.com/files/file/"):
+		OS.shell_open(url)
+
+func remove_selected() -> void:
+	var indices:=installed_list.get_selected_items()
+	if indices.size()!=1:
+		status.text="Select one installed version to remove."
+		return
+	var m: Dictionary=installed[indices[0]]
+	ask("Remove package",m.id+" "+m.version+"? Active profiles are protected.",func(): invoke("remove",[m.sha256],null,func(_v): refresh_library()))
+
+func install_demo() -> void:
+	command_queue=["town","people","social"]
+	install_demo_next()
+
+func install_demo_next() -> void:
+	if command_queue.is_empty():
+		invoke("activate",["sample.people.harbor","0"],{"sample.social":"*"},func(_v): start_active())
+		return
+	var mod: String=command_queue.pop_front()
+	invoke("pack-install",[ProjectSettings.globalize_path("res://../examples/life/"+mod).simplify_path()],null,func(_v): install_demo_next())
+
+func activate_selected() -> void:
+	var roots: Variant=read_roots()
+	if roots!=null:
+		invoke("activate",[scenario.text,seed_field.text],roots,func(_v): start_active())
+
+func start_active() -> void:
+	base_slot=""
+	base_digest=""
+	profile=""
+	commands=[]
+	committed_commands=[]
+	play_request()
+
+func restore_selected() -> void:
+	var indices:=saves_list.get_selected_items()
+	if indices.is_empty(): return
+	var m: Dictionary=saves[indices[0]]
+	base_slot=m.name
+	base_digest=m.sha256
+	profile=m.profile_sha256
+	commands=[]
+	committed_commands=[]
+	play_request()
+
+func play_request(save_as: String="") -> void:
+	var request: Dictionary={"commands":commands}
+	if not profile.is_empty(): request.profile=profile
+	if not base_slot.is_empty():
+		request.base_slot=base_slot
+		request.base_digest=base_digest
+	if not save_as.is_empty(): request.save_as=save_as
+	invoke("play",[],request,func(data):
+		profile=data.profile
+		if data.has("saved"):
+			base_slot=data.saved.name
+			base_digest=data.saved.sha256
+			commands=[]
+		committed_commands=commands.duplicate(true)
+		current_view=data.view
+		render_game()
+	)
+
+func render_game() -> void:
+	clear_page()
+	var state: Dictionary=current_view.state
+	var row:=hrow(page)
+	var time:=int(state.tick)
+	var location_title:=label(current_view.location,32)
+	location_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	row.add_child(location_title)
+	row.add_child(label("Day "+str(time/1440+1)+"  ·  %02d:%02d" % [int(time%1440/60),time%60],20,ACCENT))
+	var panels:=hrow(page)
+	var main:=section(panels,"Scene")
+	main.size_flags_stretch_ratio=3
+	var stage:=ColorRect.new()
+	stage.color=Color(current_view.color)
+	stage.custom_minimum_size=Vector2(560,260)
+	main.add_child(stage)
+	stage_bg=TextureRect.new()
+	stage_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage_bg.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	stage_bg.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	stage.add_child(stage_bg)
+	portrait=TextureRect.new()
+	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	stage.add_child(portrait)
+	main.add_child(label(current_view.speaker if not current_view.speaker.is_empty() else "Nearby: "+", ".join(current_view.people),22,ACCENT))
+	main.add_child(label(state.dialogue if not state.dialogue.is_empty() else "Choose what to do next.",22))
+	if state.session!=null and state.session.has("mini"):
+		main.add_child(label("Round "+str(int(state.session.mini.round)+1)+"  ·  "+JSON.stringify(state.session.mini.vars),16,MUTED))
+	for action in current_view.actions:
+		var c: Dictionary=action.command
+		btn(main,action.label,func():
+			ui_log("game-action",str(c.get("op","unknown"))+" at tick "+str(time)+"; journal entry "+str(commands.size()+1))
+			commands.append(c)
+			play_request()
+		)
+	var side:=section(panels,"Status")
+	for stat in current_view.stats: side.add_child(label(stat.name+": "+str(stat.value),16))
+	side.add_child(label("Appointments",18,ACCENT))
+	for a in state.calendar: side.add_child(label(a.partner+"  ·  "+str(a.tick),14,MUTED))
+	var slot:=line(side,"","Save slot")
+	btn(side,"Save progress",func(): if not slot.text.is_empty(): play_request(slot.text))
+	btn(side,"Return to library",func(): ask("Return to library","Save first if you want to keep the current session.",func(): show_library();refresh_library()))
+	if trusted_images:
+		pending_images=[]
+		if not current_view.background.is_empty(): pending_images.append([current_view.background,stage_bg])
+		if not current_view.portrait.is_empty(): pending_images.append([current_view.portrait,portrait])
+		load_next_image()
+
+func load_next_image() -> void:
+	if pending_images.is_empty(): return
+	var item: Array=pending_images.pop_front()
+	invoke("trusted-image",[profile,item[0]],null,func(data):
+		var image:=Image.new()
+		if image.load_png_from_buffer(Marshalls.base64_to_raw(data))==OK and is_instance_valid(item[1]):
+			item[1].texture=ImageTexture.create_from_image(image)
+		load_next_image()
+	)
+
+func integration_install() -> void:
+	command_queue=["town","people","social"]
+	integration_next()
+
+func integration_next() -> void:
+	if command_queue.is_empty():
+		invoke("activate",["sample.people.harbor","0"],{"sample.social":"*"},func(_v):
+			invoke("play",[],{"commands":[]},func(data):
+				profile=data.profile
+				current_view=data.view
+				render_game()
+				assert(current_view.location=="Harbor Station" or not current_view.location.is_empty())
+				assert(current_view.actions.size()>0)
+				integration_play()
+			)
+		)
+		return
+	var mod: String=command_queue.pop_front()
+	invoke("pack-install",[ProjectSettings.globalize_path("res://../examples/life/"+mod).simplify_path()],null,func(_v): integration_next())
+
+func integration_play() -> void:
+	var trace: Array=[
+		{"op":"travel","route":"sample.town.station_campus"},
+		{"op":"start","activity":"sample.social.chat","partner":"sample.people.alma"},
+		{"op":"choose","choice":"kind"}
+	]
+	invoke("play",[],{"profile":profile,"commands":trace,"save_as":"ui_smoke"},func(data):
+		current_view=data.view
+		render_game()
+		assert(data.view.state.session!=null)
+		assert(not data.view.speaker.is_empty())
+		assert(data.view.actions.size()>0)
+		var saved: Dictionary=data.saved
+		invoke("play",[],{"profile":profile,"base_slot":saved.name,"base_digest":saved.sha256,"commands":[]},func(restored):
+			assert(restored.view.state==current_view.state)
+			print("Dating frontend integration smoke: native install, activation, dialogue, save and restore passed")
+			get_tree().quit(0)
+		)
+	)

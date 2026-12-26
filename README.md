@@ -1,6 +1,6 @@
 # Dating Sim Engine
 
-Mod-first simulation platform. Game content and dating mechanics are data-defined packages. C++20 headless gameplay candidate, Python reference and mod-authoring tools, SQLite index, planned Godot production presentation.
+Mod-first simulation platform. Game content and dating mechanics are data-defined packages. C++20 gameplay and mod-library core, SQLite index, native-host Godot desktop prototype, Python reference/authoring tools.
 
 Default registry: https://github.com/dusparr/dating-sim-github-locations
 
@@ -11,10 +11,10 @@ Security: no executable mod scripts, native plugins, raw filesystem/network acce
 
 ## Native C++20 gameplay candidate
 
-The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. A Windows handle-relative vault backend is implemented; Windows compilation and runtime security checks still need to be executed. The native local mod manager now supports SQLite indexing, mod installation, streamed author-directory packing, profile compilation/reuse and transactional activation. Managed save slots retain their original compiled-profile identity, including after switching mods. See [native mod library](docs/native-manager.md). No native graphical mod library or integrated remote download service yet. See [native migration and local build instructions](docs/native-port.md).
+The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. A Windows handle-relative vault backend is implemented; Windows compilation and runtime security checks still need to be executed. The native local mod manager now supports SQLite indexing, mod installation, streamed author-directory packing, profile compilation/reuse and transactional activation. Managed save slots retain their original compiled-profile identity, including after switching mods. See [native mod library](docs/native-manager.md). The native host also supports pinned GitHub download plans, named loadouts and cache maintenance. The Godot desktop prototype provides a graphical mod library and visual novel screen. Nexus/LoversLab use browser-authorized import. See [frontend and debugging guide](docs/native-frontend.md). See [native migration and local build instructions](docs/native-port.md).
 
-- Windows 10/11 is the primary target for new native host features. On Windows, run `.\tools\native_check.ps1` from Developer PowerShell with CMake, MSVC, OpenSSL Crypto, SQLite3 and Python installed. See the build guide for dependencies and options.
-- On Linux, run `python -m tools.native_check` to build and test locally (C++20, SQLite3 and OpenSSL development libraries required).
+- Windows 10/11 is the primary target for new native host features. On Windows, run `.\tools\native_check.ps1` from Developer PowerShell with CMake, MSVC, OpenSSL Crypto, SQLite3, libcurl and Python installed. See the build guide for dependencies and options.
+- On Linux, run `python -m tools.native_check` to build and test locally (C++20, SQLite3, libcurl and OpenSSL development libraries required).
 - Run `python -m tools.native_check --sanitize` on Linux to repeat the checks with undefined-behavior sanitizer.
 
 ## Local prototype
@@ -23,8 +23,8 @@ The native core reads existing compiled packs, resolves dependencies, runs bound
 - Run `python -m tools.life_ui` (Python with Tkinter) to play Harbor Days and manage local mods. Optional trusted PNG decoding is disabled by default.
 - Run `PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v` for local regression tests.
 
-Authoring: [scripting](docs/scripting/README.md), [Python-shaped Safe Script](docs/scripting/script.md), [life content](docs/scripting/life.md), [game capability API](docs/scripting/life_api.md), [LLM guide](docs/scripting/LLM_AUTHORING.md). Mods can use bounded functions, loops, collections and conditional dialogue without access to executable Python or OS APIs. Native headless gameplay is implemented; production process isolation, Godot integration and complete compatibility verification remain pending. Remote source discovery and local installation are separate; the UI does not yet download Nexus/GitHub packages.
+Authoring: [scripting](docs/scripting/README.md), [Python-shaped Safe Script](docs/scripting/script.md), [life content](docs/scripting/life.md), [game capability API](docs/scripting/life_api.md), [LLM guide](docs/scripting/LLM_AUTHORING.md). Mods can use bounded functions, loops, collections and conditional dialogue without access to executable Python or OS APIs. Native headless gameplay and the initial Godot host bridge are implemented; production process isolation, persistent native sessions and Windows validation remain pending. GitHub downloads use reviewed pinned plans; Nexus and LoversLab require browser-authorized manual import.
 
 Run `python -m tools.life_demo --minigame` for the packed minigame and gift-transfer demonstration. The reference game now also supports a turn-based ring-toss minigame, inventory rewards, gifts, typed scripting APIs and pure dependency-checked cross-mod function exports.
 
-All enabled mods share validated game-state write permissions. Optional [player-approved mod data storage](docs/scripting/mod_storage.md) allows a bounded engine-managed JSON vault, never raw filesystem access. Enable it from the local mod library and explicitly flush staged changes with Write mod data.
+All enabled mods share validated game-state write permissions. Optional [player-approved mod data storage](docs/scripting/mod_storage.md) allows a bounded engine-managed JSON vault, never raw filesystem access. The Python prototype exposes explicit grant and flush controls; those controls have not yet been added to the Godot frontend.

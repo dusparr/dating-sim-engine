@@ -1,0 +1,17 @@
+; Native engine host frontend. No mod-provided scenes or scripts are loaded.
+config_version=5
+
+[application]
+config/name="Dating Sim Engine"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.3", "GL Compatibility")
+config/enable_auto_accept_quit=false
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=800
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
