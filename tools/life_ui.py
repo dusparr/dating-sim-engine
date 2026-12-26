@@ -132,6 +132,10 @@ class App:
             self.label(center,g.name(partner),size=19,bold=True).pack(anchor="w",pady=8)
             self.image(center,partner,"portrait")
             self.label(center,g.dialogue_text(),wraplength=420,size=14).pack(anchor="w",pady=10)
+            if "mini" in g.session:
+                mini=g.session["mini"];spec=g.data["minigames"][g.data["activities"][g.session["activity"]]["minigame"]]
+                self.label(center,f"{spec['name']}  ·  Round {mini['round']+1} / {spec['rounds']}",fg=ACCENT,bold=True).pack(anchor="w",pady=4)
+                for k,v in mini["vars"].items():self.label(center,f"{k}: {v}",fg=MUTED,wraplength=420).pack(anchor="w")
             for c in g.choices():ttk.Button(center,text=c["text"],command=lambda c=c:self.command("choose",choice=c["id"])).pack(fill="x",pady=4)
         else:
             self.label(center,"People nearby",size=18,bold=True).pack(anchor="w",pady=10)
@@ -147,6 +151,11 @@ class App:
         right=tk.Frame(columns,bg=PANEL,padx=12,pady=12,width=220);right.pack(side="right",fill="y",padx=(10,0))
         self.label(right,"Your status",size=16,bold=True).pack(anchor="w")
         for d,s in g.data["stats"].items():self.label(right,f"{s['name']}: {g.stat(g.player,d)}").pack(anchor="w",pady=2)
+        owned=[(s["name"],g.item_count(g.player,d)) for d,s in g.data["items"].items() if g.item_count(g.player,d)]
+        if owned:
+            self.label(right,"Inventory",size=15,bold=True).pack(anchor="w",pady=(16,5))
+            for n,count in owned[:8]:self.label(right,f"{n} × {count}",size=10).pack(anchor="w")
+            if len(owned)>8:self.label(right,f"+ {len(owned)-8} more",size=10,fg=MUTED).pack(anchor="w")
         self.label(right,"Relationships",size=15,bold=True).pack(anchor="w",pady=(16,5))
         for c in g.world.characters:
             if c==g.player:continue
@@ -155,6 +164,9 @@ class App:
         for p in g.calendar()[-6:]:
             self.label(right,f"{g.name(p['partner'])}: {p['status']}\nDay {p['tick']//1440+1}, {p['tick']%1440//60:02d}:{p['tick']%60:02d}",size=10,fg=MUTED).pack(anchor="w",pady=4)
         actions=[a["capability"] for e in g.last_trace for a in e["actions"]]
+        result=g.last_minigame
+        if result and not g.session and any(e["event"]=="minigame.completed" for e in g.last_trace):
+            actions.append(f"{g.data['minigames'][result['id']]['name']}: {result['result']}")
         self.status.set(" · ".join(actions) if actions else "Profile active • Data-only mods")
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("--data",default=str(Path.home()/".dating-sim-engine"));a=parser.parse_args()

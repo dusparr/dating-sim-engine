@@ -4,8 +4,9 @@ from tools.tags import identifier,tag_name
 from tools.schedule import validate_selector
 from tools.dialogue import Dialogue
 from tools.world_loader import safe_name
+from tools.safe_script import validate_script,validate_export,atom,name
 
-GROUPS=("stats","relationships","routes","activities","presentation","starts","dialogues")
+GROUPS=("stats","relationships","routes","activities","presentation","starts","dialogues","items","exports","minigames")
 def fields(obj,keys,optional=()):
     if not isinstance(obj,dict) or not set(keys)<=set(obj) or not set(obj)<=set(keys)|set(optional):
         raise ValueError("record fields")
@@ -60,6 +61,27 @@ def read_content(world,documents):
         number(spec["default"],spec["min"],spec["max"])
         for rule in group(spec["tags"],32):
             fields(rule,("min","tag"));number(rule["min"],spec["min"],spec["max"]);tag_name(rule["tag"])
+    for item in records["items"].values():
+        fields(item,("id","name","max_stack","tags"),("description",))
+        text(item["name"]);number(item["max_stack"],1,10**9)
+        for tag in group(item["tags"],64):tag_name(tag)
+        if "description" in item:text(item["description"],4096)
+    for export in records["exports"].values():
+        fields(export,("id","source"))
+        validate_export(export["source"])
+    for mini in records["minigames"].values():
+        fields(mini,("id","name","prompt","rounds","variables","choices"))
+        text(mini["name"]);text(mini["prompt"],4096);number(mini["rounds"],1,32)
+        variables=mini["variables"]
+        if not isinstance(variables,dict) or len(variables)>32:raise ValueError("minigame variables")
+        for k,v in variables.items():name(k);atom(v)
+        ids=set()
+        for c in group(mini["choices"],16):
+            fields(c,("id","text","script"))
+            identifier(c["id"]);text(c["text"])
+            if c["id"] in ids:raise ValueError("duplicate minigame choice")
+            ids.add(c["id"]);validate_script(c["script"],life=True)
+        if not ids:raise ValueError("minigame has no choices")
     for route in records["routes"].values():
         fields(route,("id","from","to","minutes"));number(route["minutes"],1,1440)
         a,b=route["from"],route["to"]
@@ -76,15 +98,20 @@ def read_content(world,documents):
         for node in d["nodes"]:
             for c in node["choices"]:own(c["actions"])
     for a in records["activities"].values():
-        fields(a,("id","name","minutes","location","partner_tags","requires","effects","dialogue","appointment_only","tags"),("choice_effects",))
+        fields(a,("id","name","minutes","location","partner_tags","requires","effects","dialogue","appointment_only","tags"),("choice_effects","choice_scripts","on_start","on_complete","minigame"))
         text(a["name"]);number(a["minutes"],1,720);validate_selector(a["location"])
         if type(a["appointment_only"]) is not bool:raise ValueError("appointment_only")
         for t in group(a["partner_tags"],64)+group(a["tags"],64):tag_name(t)
         if a["dialogue"] is not None and (a["dialogue"] not in records["dialogues"] or owners[a["dialogue"]]!=owners[a["id"]]):raise ValueError("dialogue owner or missing")
+        if "minigame" in a:
+            mini=a["minigame"]
+            if a["dialogue"] is not None or mini not in records["minigames"] or owners[mini]!=owners[a["id"]]:raise ValueError("minigame owner or dialogue conflict")
+        for field in ("on_start","on_complete"):
+            if field in a:validate_script(a[field],life=True)
         def check(e,requirement=False):
             if not isinstance(e,dict):raise ValueError("effect")
             kind=e.get("kind")
-            specs=stats if kind=="stat" else rels if kind=="relationship" else None
+            specs=stats if kind=="stat" else rels if kind=="relationship" else records["items"] if kind=="item" else None
             if specs is None:raise ValueError("effect kind")
             fields(e,("kind","id","actor","op","value")+ (("target",) if kind=="relationship" else ()))
             if e["actor"] not in ("player","partner") or (kind=="relationship" and (e["target"] not in ("player","partner") or e["target"]==e["actor"])):raise ValueError("role")
@@ -98,6 +125,7 @@ def read_content(world,documents):
                 if kind=="stat" and spec["type"]!="int":raise ValueError("numeric effect")
                 number(e["value"],-10**9,10**9)
             elif kind=="stat":value(spec,e["value"])
+            elif kind=="item":number(e["value"],0,spec["max_stack"])
             else:number(e["value"],spec["min"],spec["max"])
         for e in group(a["requires"],32):check(e,True)
         for e in group(a["effects"],32):check(e)
@@ -108,6 +136,9 @@ def read_content(world,documents):
         if len(set(pairs))!=len(pairs):raise ValueError("ambiguous dialogue choice key")
         allowed=set(pairs)
         if set(choice_effects)-allowed:raise ValueError("unknown dialogue choice")
+        scripts=a.get("choice_scripts",{})
+        if not isinstance(scripts,dict) or len(scripts)>128 or set(scripts)-allowed:raise ValueError("unknown dialogue choice script")
+        for source in scripts.values():validate_script(source,life=True)
         for es in choice_effects.values():
             for e in group(es,16):check(e)
     for p in records["presentation"].values():

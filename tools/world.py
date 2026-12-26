@@ -164,7 +164,7 @@ class World:
 
     def finish(self, activity):
         def apply(w):
-            ended = w.activities.finish(activity)
+            ended = w.activities.suspended.pop(activity) if activity in w.activities.suspended else w.activities.finish(activity)
             w.tags.unregister(activity)
             w.conversations.pop(activity, None)
             return ended

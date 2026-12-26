@@ -449,6 +449,43 @@
                     "op",
                     "value"
                   ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "item"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "actor": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "op": {
+                      "enum": [
+                        "eq",
+                        "ge",
+                        "le"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "actor",
+                    "op",
+                    "value"
+                  ]
                 }
               ]
             },
@@ -545,6 +582,46 @@
                     "id",
                     "actor",
                     "target",
+                    "op",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "item"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "actor": {
+                      "enum": [
+                        "player",
+                        "partner"
+                      ]
+                    },
+                    "op": {
+                      "enum": [
+                        "set",
+                        "add"
+                      ]
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -1000000000,
+                          "maximum": 1000000000
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "actor",
                     "op",
                     "value"
                   ]
@@ -675,10 +752,69 @@
                       "op",
                       "value"
                     ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "item"
+                      },
+                      "id": {
+                        "$ref": "actions.schema.json#/$defs/key"
+                      },
+                      "actor": {
+                        "enum": [
+                          "player",
+                          "partner"
+                        ]
+                      },
+                      "op": {
+                        "enum": [
+                          "set",
+                          "add"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": -1000000000,
+                        "maximum": 1000000000
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "actor",
+                      "op",
+                      "value"
+                    ]
                   }
                 ]
               },
               "maxItems": 16
+            }
+          },
+          "minigame": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "on_start": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "on_complete": {
+            "type": "string",
+            "maxLength": 16384
+          },
+          "choice_scripts": {
+            "type": "object",
+            "maxProperties": 128,
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 257
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 16384
             }
           }
         },
@@ -693,6 +829,22 @@
           "dialogue",
           "appointment_only",
           "tags"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "minigame"
+              ]
+            },
+            "then": {
+              "properties": {
+                "dialogue": {
+                  "type": "null"
+                }
+              }
+            }
+          }
         ]
       },
       "maxItems": 256
@@ -805,6 +957,156 @@
           "player",
           "location",
           "tick"
+        ]
+      },
+      "maxItems": 256
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "max_stack": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "max_stack",
+          "tags"
+        ]
+      },
+      "maxItems": 256
+    },
+    "exports": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 16384
+          }
+        },
+        "required": [
+          "id",
+          "source"
+        ]
+      },
+      "maxItems": 256
+    },
+    "minigames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "rounds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "variables": {
+            "type": "object",
+            "maxProperties": 32,
+            "propertyNames": {
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -1000000000,
+                  "maximum": 1000000000
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "maxLength": 1024
+                }
+              ]
+            }
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "actions.schema.json#/$defs/key"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "script": {
+                  "type": "string",
+                  "maxLength": 16384
+                }
+              },
+              "required": [
+                "id",
+                "text",
+                "script"
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prompt",
+          "rounds",
+          "variables",
+          "choices"
         ]
       },
       "maxItems": 256

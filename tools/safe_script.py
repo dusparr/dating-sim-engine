@@ -17,8 +17,12 @@ MAX_LIST = 256
 MAX_STRING = 1024
 MAX_LOCALS = 64
 NAME = re.compile(r"[a-zA-Z][a-zA-Z0-9_]{0,63}")
-BUILTINS = frozenset(("get", "set_state", "add_state", "has_tag", "context",
-                      "range", "len", "abs", "min", "max", "append", "put"))
+PURE_BUILTINS = frozenset(("range", "len", "abs", "min", "max", "append", "put"))
+BUILTINS = PURE_BUILTINS | {"get", "set_state", "add_state", "has_tag", "context"}
+LIFE_BUILTINS = frozenset(("get_stat", "set_stat", "add_stat", "get_relation", "set_relation",
+    "add_relation", "item_count", "add_item", "transfer_item", "inventory", "characters_at",
+    "find_characters", "location_of", "game_tick", "call_export", "random_int",
+    "game_get", "game_set", "game_finish"))
 BINOPS = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 CMPOPS = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn)
 
@@ -56,7 +60,9 @@ def key(x):
 
 
 class Program:
-    def __init__(self, source):
+    def __init__(self, source, allowed=BUILTINS):
+        self.allowed = frozenset(allowed)
+        if not self.allowed <= BUILTINS | LIFE_BUILTINS: raise ScriptError("unknown capability")
         if type(source) is not str or len(source) > MAX_SOURCE:
             raise ScriptError("script source budget")
         try:
@@ -78,7 +84,7 @@ class Program:
             if type(n) is ast.FunctionDef:
                 f = name(n.name)
                 a = n.args
-                if (f in BUILTINS or f in self.functions or n.decorator_list or
+                if (f in BUILTINS | LIFE_BUILTINS or f in self.functions or n.decorator_list or
                     n.returns is not None or n.type_comment or getattr(n, "type_params", ()) or
                     a.posonlyargs or a.kwonlyargs or a.vararg or a.kwarg or a.defaults or
                     a.kw_defaults or len(a.args) > 8 or any(x.annotation for x in a.args)):
@@ -87,7 +93,8 @@ class Program:
                 if len(set(args)) != len(args):
                     raise ScriptError("duplicate parameter")
                 self.functions[f] = (args, n.body)
-        self.reserved = BUILTINS | self.functions.keys()
+        self.reserved = BUILTINS | LIFE_BUILTINS | self.functions.keys()
+        self.callable = self.allowed | self.functions.keys()
         for args, body in self.functions.values():
             if any(a in self.reserved for a in args):
                 raise ScriptError("reserved parameter name")
@@ -158,7 +165,7 @@ class Program:
         elif t is ast.Subscript:
             self.check_expr(n.value); self.check_expr(n.slice)
         elif t is ast.Call and type(n.func) is ast.Name and not n.keywords:
-            if n.func.id not in self.reserved or len(n.args) > 8:
+            if n.func.id not in self.callable or len(n.args) > 8:
                 raise ScriptError("unknown function or argument budget")
             for arg in n.args:
                 self.check_expr(arg)
@@ -192,7 +199,7 @@ class _Continue(Exception):
 
 
 class Machine:
-    def __init__(self, program, state, can_write, tags, context, fuel):
+    def __init__(self, program, state, can_write, tags, context, fuel, capabilities=None, depth=0):
         if not isinstance(state, dict) or len(state) > 4096:
             raise ScriptError("state budget")
         self.state = {key(k): integer(v) for k, v in state.items()}
@@ -201,7 +208,8 @@ class Machine:
         self.tags = tags
         self.context = context or {}
         self.fuel = fuel
-        self.depth = 0
+        self.depth = depth
+        self.capabilities = capabilities or {}
 
     def put(self, env, k, v):
         if k not in env and len(env) >= MAX_LOCALS:
@@ -307,6 +315,10 @@ class Machine:
             finally:
                 self.depth -= 1
             return False
+        if f in self.capabilities:
+            # Only trusted host code installs these callbacks. No host object can cross the DSL boundary.
+            try: return data_value(self.capabilities[f](self, *args))
+            except TypeError as e: raise ScriptError("invalid capability arguments: "+f) from e
         if f == "range" and 1 <= len(args) <= 3:
             try: r = range(*(scalar_int(x) for x in args))
             except ValueError as e: raise ScriptError("invalid range") from e
@@ -386,13 +398,33 @@ class Machine:
             elif t is not ast.Pass: raise ScriptError("statement")
 
 
-def validate_script(source):
-    Program(source)
+def data_value(x):
+    if type(x) is tuple and len(x) <= MAX_LIST:
+        return tuple(atom(v) for v in x)
+    if type(x) is dict and len(x) <= MAX_LIST:
+        if any(type(k) is not str for k in x): raise ScriptError("map key")
+        return {atom(k):atom(v) for k,v in x.items()}
+    return atom(x)
+
+def validate_script(source, *, life=False):
+    Program(source, BUILTINS | LIFE_BUILTINS if life else BUILTINS)
+
+def validate_export(source):
+    program = Program(source, PURE_BUILTINS)
+    if program.body or "exported" not in program.functions: raise ScriptError("export must define exported and only functions")
+    return program
+
+def invoke_export(program, args, fuel, depth):
+    # Pure by construction: no game state, host callbacks, context, or recursive cross-mod imports.
+    machine = Machine(program, {}, None, None, None, fuel, depth=depth)
+    return data_value(machine.call("exported", [data_value(a) for a in args]))
 
 
-def run_script(source, state, *, can_write=None, tags=None, context=None, fuel=None):
+def run_script(source, state, *, can_write=None, tags=None, context=None, fuel=None, capabilities=None):
     """Transactional: returns a new integer-state dict; input is never mutated."""
-    machine = Machine(Program(source), state, can_write, tags, context, fuel or Fuel())
+    capabilities = capabilities or {}
+    if set(capabilities) - LIFE_BUILTINS: raise ScriptError("unknown host capability")
+    machine = Machine(Program(source, BUILTINS | capabilities.keys()), state, can_write, tags, context, fuel or Fuel(),capabilities)
     try:
         machine.block(machine.p.body, {})
     except (ZeroDivisionError, OverflowError, RecursionError) as e:

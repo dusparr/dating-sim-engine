@@ -5,18 +5,24 @@ from tools.world import World
 from tools.activities import Activity
 from tools.life_data import read_content,value,number
 from tools.placement import candidates
+from tools.life_api import LifeAPI
+from tools.safe_script import Fuel,run_script,validate_export
 
 class Game:
     MAX_COMMANDS=1024
-    def __init__(self, definitions, documents, start, *, seed=0, profile_identity="", **permissions):
+    def __init__(self, definitions, documents, start, *, seed=0, profile_identity="", dependencies=None, **permissions):
         self.world=World(definitions,seed=seed,**permissions)
         self.data,self.owners=read_content(self.world,documents)
+        deps=dependencies or {}
+        if set(deps)-self.world.mod_ids or any(set(v)-self.world.mod_ids for v in deps.values()):raise ValueError("dependency identity")
+        self.dependencies={k:frozenset(v) for k,v in deps.items()}
+        self.export_programs={k:validate_export(e["source"]) for k,e in self.data["exports"].items()}
         self.start_id=start
         self.seed=seed
-        self.fingerprint=hashlib.sha256(json.dumps([definitions,documents,seed,profile_identity,{k:sorted(v) for k,v in permissions.items()}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+        self.fingerprint=hashlib.sha256(json.dumps([definitions,documents,seed,profile_identity,{k:sorted(v) for k,v in permissions.items()},{k:sorted(v) for k,v in self.dependencies.items()}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
         spec=self.data["starts"][start]
         self.player=spec["player"]
-        self.values={}; self.relations={};self.appointments={};self.session=None
+        self.values={}; self.relations={};self.items={};self.appointments={};self.session=None;self.last_minigame=None
         self.serial=0;self.journal=[];self.last_trace=[]
         self.world.positions[self.player]=spec["location"]
         self.world.advance(spec["tick"],[self.player])
@@ -32,6 +38,23 @@ class Game:
         return self.values.get((entity,d),self.data["stats"][d]["default"])
     def relation(self,actor,target,d):
         return self.relations.get((actor,target,d),self.data["relationships"][d]["default"])
+    def item_count(self,actor,item):
+        return self.items.get((actor,item),0)
+    def _set_item(self,actor,item,count):
+        count=number(count,0,self.data["items"][item]["max_stack"])
+        if count:
+            if len(self.items)>=20000 and (actor,item) not in self.items:raise ValueError("inventory storage")
+            self.items[actor,item]=count
+        else:self.items.pop((actor,item),None)
+        return count
+    def _script(self,source,session,**context):
+        if source is None:return
+        owner=self.owners[session["activity"]]
+        api=LifeAPI(self,owner,session)
+        ctx=dict(self._bindings(session["partner"]),activity=session["id"],**context)
+        self.world.state=run_script(source,self.world.state,can_write=lambda k:self.world._owner_of(k)==owner,
+            tags=self.world.tags,context=ctx,fuel=self._script_fuel,capabilities=api.capabilities())
+        api.flush()
     def relation_entity(self,actor,target):
         return "runtime.relationship."+hashlib.sha256((actor+"|"+target).encode()).hexdigest()
     def _relation_tags(self,actor,target,d):
@@ -54,7 +77,7 @@ class Game:
         return roles[e["actor"]],roles[e["target"]] if "target" in e else None
     def _measure(self,e,partner):
         actor,target=self._roles(e,partner)
-        return self.stat(actor,e["id"]) if target is None else self.relation(actor,target,e["id"])
+        return self.item_count(actor,e["id"]) if e["kind"]=="item" else self.stat(actor,e["id"]) if target is None else self.relation(actor,target,e["id"])
     def _requirements(self,a,partner):
         for e in a["requires"]:
             current=self._measure(e,partner);threshold=e["value"]
@@ -66,7 +89,8 @@ class Game:
         for e in effects:
             actor,target=self._roles(e,partner);d=e["id"];old=self._measure(e,partner)
             new=old+e["value"] if e["op"]=="add" else e["value"]
-            if target is None:
+            if e["kind"]=="item":self._set_item(actor,d,new)
+            elif target is None:
                 if len(self.values)>=20000 and (actor,d) not in self.values:raise ValueError("stat storage")
                 self.values[actor,d]=value(self.data["stats"][d],new)
             else:
@@ -105,8 +129,9 @@ class Game:
         if len(self.journal)>=self.MAX_COMMANDS:raise ValueError("session journal full")
         methods={"travel":self._travel,"wait":self._wait,"book":self._book,"start":self._start,"choose":self._choose,"resolve":self._resolve}
         if op not in methods:raise ValueError("unknown command")
-        working=deepcopy(self);working.last_trace=[]
+        working=deepcopy(self);working.last_trace=[];working._script_fuel=Fuel()
         getattr(working,methods[op].__name__)(**args)
+        del working._script_fuel
         working.journal.append({"op":op,"args":deepcopy(args)})
         self.__dict__.update(working.__dict__)
         return self.last_trace
@@ -136,38 +161,67 @@ class Game:
         a=self.data["activities"][activity];self.serial+=1;sid="life.session."+str(self.serial)
         self.session={"id":sid,"activity":activity,"partner":partner,"booking":self._due(activity,partner)}
         for d in self.data["relationships"]:self._relation_tags(partner,self.player,d);self._relation_tags(self.player,partner,d)
-        if a["dialogue"] is None:
+        if "minigame" in a:
+            mini=self.data["minigames"][a["minigame"]]
+            self.session["mini"]={"round":0,"vars":deepcopy(mini["variables"]),"result":None}
+            self.world.start(Activity(sid,"minigame",(self.player,partner)),a["tags"])
+        elif a["dialogue"] is None:
             self.world.start(Activity(sid,"activity",(self.player,partner)),a["tags"])
-            self._complete()
         else:
             d=self.data["dialogues"][a["dialogue"]]
             self.world.start_conversation(Activity(sid,"conversation",(self.player,partner)),self.owners[d["id"]],d["nodes"],d["start"],self.player,a["tags"],context=self._bindings(partner))
+        self._script(a.get("on_start"),self.session)
+        if "mini" in self.session and self.session["mini"]["result"] is not None:self._complete()
+        elif "minigame" not in a and a["dialogue"] is None:self._complete()
+        elif sid not in self.world.activities.active and sid not in self.world.activities.suspended:self.session=None
     def choices(self):
         if self.session is None:return []
+        if "mini" in self.session:
+            if self.session["id"] not in self.world.activities.active:return []
+            a=self.data["activities"][self.session["activity"]]
+            return [{"id":c["id"],"text":c["text"]} for c in self.data["minigames"][a["minigame"]]["choices"]]
         return self.world.choices(self.session["id"])
     def dialogue_text(self):
         if self.session is None:return ""
+        if "mini" in self.session:
+            a=self.data["activities"][self.session["activity"]]
+            return self.data["minigames"][a["minigame"]]["prompt"]
         s=self.world.conversations.get(self.session["id"])
         return "" if not s or s["node"] is None else s["dialogue"].nodes[s["node"]]["text"]
     def _choose(self,choice):
         if self.session is None:raise ValueError("no conversation")
         s=self.session;sid=s["id"];a=self.data["activities"][s["activity"]]
         if choice not in {c["id"] for c in self.choices()}:raise ValueError("choice unavailable")
+        if "mini" in s:
+            mini=s["mini"];spec=self.data["minigames"][a["minigame"]]
+            selected=next(c for c in spec["choices"] if c["id"]==choice)
+            mini["round"]+=1
+            self._script(selected["script"],s,round=mini["round"],choice=choice)
+            if mini["result"] is None and mini["round"]>=spec["rounds"]:mini["result"]="timeout"
+            if mini["result"] is not None:self._complete()
+            elif sid not in self.world.activities.active and sid not in self.world.activities.suspended:self.session=None
+            return
         node=self.world.conversations[sid]["node"]
         result=self.world.choose(sid,choice)
         self.last_trace+=result["trace"]
         self._effects(a.get("choice_effects",{}).get(node+"."+choice,[]),s["partner"])
+        self._script(a.get("choice_scripts",{}).get(node+"."+choice),s,node=node,choice=choice)
         if result["next"] is None:
             self._complete()
         elif sid not in self.world.conversations:
             self.session=None
     def _complete(self):
         s=self.session;a=self.data["activities"][s["activity"]];partner=s["partner"]
+        mini=s.get("mini")
+        ctx={"result":mini["result"],"round":mini["round"]} if mini else {}
         self._effects(a["effects"],partner)
-        if s["id"] in self.world.activities.active:self.world.finish(s["id"])
+        self._script(a.get("on_complete"),s,**ctx)
+        if mini:self.last_minigame={"id":a["minigame"],"result":mini["result"],"round":mini["round"],"vars":deepcopy(mini["vars"])}
+        if s["id"] in self.world.activities.active or s["id"] in self.world.activities.suspended:self.world.finish(s["id"])
         if s["booking"] is not None:self.appointments[s["booking"]]["used"]=True
         self.session=None
         self._advance(a["minutes"])
+        if mini:self.last_trace+=self.world.dispatch("minigame.completed",{"player":self.player,"partner":partner,"activity":a["id"],"minigame":a["minigame"],"result":mini["result"],"round":mini["round"]})
         self.last_trace+=self.world.dispatch("activity.completed",{"player":self.player,"partner":partner,"activity":a["id"]})
     def _resolve(self):
         active=[a.id for a in self.world.activities.active.values() if self.player in a.participants and a.id.startswith("runtime.activity.")]

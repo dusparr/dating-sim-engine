@@ -17,7 +17,7 @@ In a dialogue choice, add an optional JSON string named `script`. Keep the exist
 }
 ~~~
 
-The script increases example.training by 12. The host must identify the author as the owner of example.training. All script state is currently the existing integer state dictionary; typed life stats and relationships still use the life effect records, with their own permission checks.
+The script increases example.training by 12. The host must identify the author as the owner of example.training. The plain script API uses the existing integer dictionary. The life host separately supports typed stats, directed relationships, inventory, character queries, pure exports, deterministic randomness and minigames in life activity hooks; see [life_api.md](life_api.md).
 
 ## Implemented syntax
 
@@ -58,6 +58,6 @@ These are logical limits, not a proven OS sandbox. The trusted host still handle
 
 ## Planned; do not author against yet
 
-Versioned package-level reusable functions and exports, imported only by declared dependency IDs with capability checks; event/conversation call and return with a bounded continuation stack; deterministic seeded random; richer collection types; typed stat, relationship, inventory, local character query and game-time APIs; bounded yielding/minigame UI; migration and version negotiation. All must use explicit game capabilities, not host runtime access. No automatic filesystem, sockets, generic HTTP, executable loading, or native FFI on the roadmap.
+Stateful cross-mod services, event/conversation call and return with a bounded continuation stack, richer collection types, richer native minigame layouts and real-time inputs, migration and version negotiation. Pure exports and bounded turn-based life minigames are implemented in the separate life API. All must use explicit game capabilities, not host runtime access. No automatic filesystem, sockets, generic HTTP, executable loading, or native FFI on the roadmap.
 
 Validate the embedded source locally using `validate_script` in tools/safe_script.py or run the tests. JSON Schema validates the surrounding JSON and string size; it cannot validate script syntax or authority. Use [LLM_AUTHORING.md](LLM_AUTHORING.md) when generating mods.

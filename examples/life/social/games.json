@@ -1,0 +1,30 @@
+{
+  "minigames": [
+    {
+      "id": "sample.social.ring_toss",
+      "name": "Festival ring toss",
+      "prompt": "Land rings on the pegs. Reach 6 points in three throws.",
+      "rounds": 3,
+      "variables": {
+        "score": 0
+      },
+      "choices": [
+        {
+          "id": "steady",
+          "text": "Steady throw (2 points)",
+          "script": "score = game_get(\"score\") + call_export(\"sample.people.ring_points\", 1)\ngame_set(\"score\", score)\nif score >= 6:\n    game_finish(\"win\")"
+        },
+        {
+          "id": "bold",
+          "text": "Bold throw (random points)",
+          "script": "score = game_get(\"score\") + call_export(\"sample.people.ring_points\", random_int(0, 3))\ngame_set(\"score\", score)\nif score >= 6:\n    game_finish(\"win\")"
+        },
+        {
+          "id": "end",
+          "text": "Stop playing",
+          "script": "game_finish(\"quit\")"
+        }
+      ]
+    }
+  ]
+}

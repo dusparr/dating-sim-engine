@@ -1,7 +1,8 @@
 {
   "includes": [
     "dialogue.json",
-    "activities.json"
+    "activities.json",
+    "games.json"
   ],
   "stats": [
     {
@@ -55,6 +56,18 @@
           "tag": "ROMANTIC_INTEREST"
         }
       ]
+    }
+  ],
+  "items": [
+    {
+      "id": "sample.social.practice_token",
+      "name": "Festival token",
+      "max_stack": 20,
+      "tags": [
+        "GIFT",
+        "REWARD"
+      ],
+      "description": "A token earned at the campus festival."
     }
   ]
 }

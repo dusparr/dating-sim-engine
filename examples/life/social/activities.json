@@ -161,6 +161,74 @@
       "tags": [
         "SOCIAL"
       ]
+    },
+    {
+      "id": "sample.social.play_rings",
+      "name": "Festival ring toss",
+      "minutes": 15,
+      "location": {
+        "all_tags": [
+          "SCHOOL"
+        ]
+      },
+      "partner_tags": [
+        "ADULT"
+      ],
+      "requires": [
+        {
+          "kind": "stat",
+          "id": "sample.social.energy",
+          "actor": "player",
+          "op": "ge",
+          "value": 5
+        }
+      ],
+      "effects": [
+        {
+          "kind": "stat",
+          "id": "sample.social.energy",
+          "actor": "player",
+          "op": "add",
+          "value": -5
+        }
+      ],
+      "dialogue": null,
+      "appointment_only": false,
+      "tags": [
+        "SOCIAL",
+        "MINIGAME"
+      ],
+      "minigame": "sample.social.ring_toss",
+      "on_start": "people = characters_at(location_of(context(\"player\")), \"ADULT\")\nset_state(\"sample.social.nearby_count\", len(people))",
+      "on_complete": "if context(\"result\") == \"win\":\n    add_item(context(\"player\"), \"sample.social.practice_token\", 1)\n    add_relation(context(\"partner\"), context(\"player\"), \"sample.social.affection\", 3)"
+    },
+    {
+      "id": "sample.social.gift_token",
+      "name": "Give a festival token",
+      "minutes": 5,
+      "location": {
+        "allow_all": true
+      },
+      "partner_tags": [
+        "ADULT"
+      ],
+      "requires": [
+        {
+          "kind": "item",
+          "id": "sample.social.practice_token",
+          "actor": "player",
+          "op": "ge",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "dialogue": null,
+      "appointment_only": false,
+      "tags": [
+        "SOCIAL",
+        "GIFT"
+      ],
+      "on_complete": "transfer_item(context(\"player\"), context(\"partner\"), \"sample.social.practice_token\", 1)\nadd_relation(context(\"partner\"), context(\"player\"), \"sample.social.affection\", 2)"
     }
   ]
 }
