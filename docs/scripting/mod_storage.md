@@ -35,7 +35,7 @@ Writes are transactional and staged only in session memory; failed hooks roll ba
 
 ## Saves
 
-Version 2 journals include the starting vault snapshot (not a path or grant). Replay uses the snapshot, not current disk contents, and never writes the actual folder. A save requiring storage must be explicitly authorized again before loading. The desktop checks that the currently selected vault matches either the saved starting or replayed resulting data before allowing that session to sync. Saves created under the older schema or game permission policy require a migration not yet implemented. Treat all shared storage values as visible to every enabled mod; do not put passwords or private data in the vault.
+Version 2 journals include the starting vault snapshot (not a path or grant). Replay uses the snapshot, not current disk contents, and never writes the actual folder. A save requiring storage must be explicitly authorized again before loading. The desktop checks that the currently selected vault matches either the saved starting or replayed resulting data before allowing that session to sync. Saves created under the older schema or game permission policy require a migration not yet implemented. Treat all shared storage values as visible to every enabled mod; do not put passwords or private data in the vault. The native manager can store a live authorized game in a managed save slot, bound to its original profile digest. Its ordinary CLI import/restore commands refuse vault-bearing save data. A trusted UI host must obtain a fresh explicit grant for a vault-enabled restore and check the actual approved folder/snapshot before permitting a flush; slot persistence/replay alone does not grant or perform external file access.
 
 ## Reference
 

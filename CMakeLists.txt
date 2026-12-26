@@ -25,6 +25,8 @@ if(WIN32)
 endif()
 add_executable(dating_manager src/native_manager.cpp)
 target_link_libraries(dating_manager PRIVATE dating_management)
+add_executable(native_save_host_test tests/native_save_host.cpp)
+target_link_libraries(native_save_host_test PRIVATE dating_management)
 
 add_executable(dating_inspect src/native_inspect.cpp)
 target_link_libraries(dating_inspect PRIVATE dating_core)
@@ -50,7 +52,7 @@ target_link_libraries(native_script_driver PRIVATE dating_core)
 
 # MinGW needs the Unicode CRT entry point for the filesystem-facing CLIs.
 if(MINGW)
-  foreach(target dating_inspect dating_replay native_game_test dating_manager)
+  foreach(target dating_inspect dating_replay native_game_test dating_manager native_save_host_test)
     target_link_options(${target} PRIVATE -municode)
   endforeach()
 endif()

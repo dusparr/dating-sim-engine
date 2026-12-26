@@ -164,6 +164,15 @@ void flush_file(const fs::path& path){
  bool ok=::fsync(fd)==0;::close(fd);if(!ok)throw Error("manager flush");
 #endif
 }
+std::string read_file_bounded(const fs::path& path,std::uint64_t cap){
+ std::string result;scan(path,cap,[&](auto bytes){result.append(bytes);});return result;
+}
+void write_staged_file(const fs::path& target,std::string_view bytes,std::uint64_t cap){
+ if(bytes.size()>cap||regular_exists(target))throw Error("staged file size or identity");
+ std::ofstream file(target,std::ios::binary|std::ios::trunc);if(!file)throw Error("cannot create staged file");
+ output(file,bytes);file.flush();if(!file)throw Error("stage flush");file.close();if(!file)throw Error("stage close");
+ flush_file(target);
+}
 void copy_file_bounded(const fs::path& source,const fs::path& target){
  if(regular_exists(target))throw Error("staging output already exists");
  std::ofstream file(target,std::ios::binary|std::ios::trunc);if(!file)throw Error("cannot create staged input");
@@ -178,7 +187,7 @@ Stage::Stage(const fs::path& root){
 Stage::~Stage(){
  if(!path_.empty()){
   // Only known filenames are removed. A private staging directory is required.
-  std::error_code ec;fs::remove(path_/"input.dsmod",ec);fs::remove(path_/"profile.dspack",ec);fs::remove(path_,ec);
+  std::error_code ec;fs::remove(path_/"input.dsmod",ec);fs::remove(path_/"profile.dspack",ec);fs::remove(path_/"save.json",ec);fs::remove(path_,ec);
  }
 }
 void publish_blob(const fs::path& staged,const fs::path& target,std::string_view digest){

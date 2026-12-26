@@ -26,6 +26,9 @@ $library = "$env:LOCALAPPDATA\DatingSimEngine\native-library"
 '{"sample.social":"*"}' | & $engine $library activate sample.people.harbor 0
 & $engine $library active
 & $engine $library snapshot
+'[]' | & $engine $library save first_day
+& $engine $library saves
+& $engine $library restore first_day
 ```
 
 The native host returns JSON, including the selected mod IDs, versions and
@@ -46,6 +49,11 @@ Commands:
 | active | Return active metadata only after checking compiled bytes against their digest |
 | snapshot | Reconstruct the active game's initial state from its compiled package |
 | refresh | Explicit all-or-nothing rebuild of the installed index from the package cache |
+| saves | List managed save slots and their original profile digests |
+| save SLOT | Start the active game, replay a JSON command array from stdin, and save into a named slot (development CLI); live UI hosts save their actual game using the native API |
+| restore SLOT | Reconstruct the saved game with its exact original compiled profile; return snapshot without switching the active profile |
+| import-save SLOT PROFILE_SHA | Validate an existing version-2 save JSON from stdin against the selected cached compiled profile, then publish |
+| export-save SLOT | Emit the stored version-2 JSON after checking its SHA-256 |
 
 No command invokes mod code as a native process, downloads files, extracts a
 container, opens mod-supplied filesystem paths or executes mod-provided SQL.
@@ -59,16 +67,18 @@ native-library/
     <package-sha256>.dsmod
   compiled/
     <profile-sha256>.dspack
+  saves/
+    <save-sha256>.json
 ```
 
 Publish a mod simply by distributing the .dsmod file created by pack-install.
 Its name in packages is the SHA-256 of its contents. The directory and contained
 files are selected by the trusted host; a mod cannot choose its destination.
 
-- SQLite schema version 1 stores package identities, canonical manifest JSON,
+- SQLite schema version 2 (transactional migration from version 1) stores package identities, canonical manifest JSON,
   direct dependency rows keyed by package digest, a reverse-dependency index,
   compiled-profile mappings, and one active profile (digest, scenario start,
-  seed). Identity is unique by mod ID and version. Different bytes claiming
+  seed), and saved-game slots pointing to immutable save and profile blobs. Identity is unique by mod ID and version. Different bytes claiming
   that same identity are rejected instead of silently replacing a release.
 - Catalog queries do not reopen packages. Resolution reads bounded manifest
   metadata; selected source files are checked against their digests and
@@ -90,13 +100,37 @@ files are selected by the trusted host; a mod cannot choose its destination.
   closed rather than being silently replaced.
 - A selected mod can be data-valid at install time yet fail semantics in a
   profile: its dependencies may be missing, referenced characters absent, or
-  its scripting invalid. Activation validates the complete game before
+  its scripting invalid. For a playable mod ID, choose lowercase dot-separated alphanumeric components starting with a letter, at most 100 characters, and avoid runtime/static/host as the first component. The current manifest grammar also accepts some hyphenated or digit-leading identities that the shared gameplay namespace grammar rejects at activation; this remains a compatibility limitation. Activation validates the complete game before
   committing the active slot. SQLite transactions serialize cooperating
   manager writes. A failed resolution, install, compile or activation does
   not publish changed index/active metadata. A crash after a file publish and
   before database commit can leave an unindexed cache blob; refresh can
   recover it. Directory flush is best-effort; this is not a proof of
   crash/power-loss durability or an adversarial filesystem transaction.
+
+## Managed save slots
+
+A save slot is an explicit host-selected identifier (1–64 lowercase ASCII
+letters, digits, hyphens or underscores). Slot names never become filenames;
+the save bytes are stored under their SHA-256. The service verifies the original
+compiled profile digest, reconstructs the game by replaying its bounded v2
+journal, writes a flushed staged file and commits the slot pointer in SQLite.
+A failed save/import leaves any earlier slot untouched. Identical save
+documents deduplicate, and overwriting a slot does not erase other slots or
+delete older blobs. Cached compiled profiles must be retained while saves
+reference them; safe garbage collection remains future work. Restoring a slot
+does not mutate the active profile, install mods, or replay against a newer
+profile even if it contains the same mod IDs.
+
+The CLI is a trusted testing tool, not a player-facing GUI: save starts a new
+game with the active profile and applies the supplied commands. A native UI
+will call ModManager::save_game for its live game and original profile digest.
+The CLI restoration/import path denies vault-bearing save documents. A live
+host may save an already authorized vault snapshot and may restore with
+explicit fresh player authorization; the host must still validate the actual
+approved vault and determine whether it can synchronize. Managed saves do not
+store a filesystem grant/path and never read or write the external mod vault.
+No automatic slot save or overwrite is exposed to mods.
 
 ## Compatibility and migration
 
@@ -106,14 +140,13 @@ copying them into its packages directory and running refresh. Then select and
 activate roots in the new host. The Python reference uses active.json, whereas
 the native host uses SQLite; they must not concurrently manage the same
 directory. Python can open a native-generated .dspack directly; no mod or save
-format change is introduced. Saves still use the preexisting v2 journal format;
-native host save-file picker and atomic save-file service are separate work.
+format change is introduced. Saves still use the preexisting v2 journal format and the native host supports managed slots. Native and Python can exchange those v2 JSON bytes when the correct compiled profile is available; the GUI save picker and vault authorization flow remain separate work.
 
 ## Budgets and trust assumptions
 
 - 512 installed package identities and 16 MiB of canonical manifest metadata.
 - 128 selected mods; existing bounded dependency solver, including resolution
-  across finite dependency cycles. 1,024 cached lock mappings.
+  across finite dependency cycles. 1,024 cached lock mappings; 256 named save slots with at most 1 MiB per save document.
 - 20,000 archive entries, 8 MiB index, 512 MiB data; compile also bounds total
   logical source bytes before deduplication. Author directory tree traversal
   has a 32-level depth and a 24,096-entry visit bound.
@@ -125,7 +158,7 @@ native host save-file picker and atomic save-file service are separate work.
   The more restrictive Windows approved-vault implementation is a different
   component. Native manager roots are not exposed to mods by any script API.
 - No total disk quota, automatic garbage collection, uninstall API, named
-  profiles, remote-origin authentication, download service, archive extraction,
+  mod profiles (named save slots are supported), remote-origin authentication, download service, archive extraction,
   production OS sandbox or GUI integration yet. Keep the root private and use
   trusted test content until platform and security reviews are completed.
   The Python reference desktop and GitHub metadata discovery remain separate.

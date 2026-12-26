@@ -9,7 +9,8 @@ namespace fs=std::filesystem;
 namespace {
 constexpr std::size_t installed_limit=512, manifest_limit=1024u*1024u, catalog_bytes=16u*1024u*1024u;
 constexpr std::int64_t compiled_limit=1024;
-constexpr int schema_version=1;
+constexpr int schema_version=2;
+constexpr std::size_t save_limit=1024u*1024u,slot_limit=256;
 std::string utf8_path(const fs::path& p){auto u=p.u8string();return {u.begin(),u.end()};}
 void require_sql(sqlite3* db,int result){
  if(result!=SQLITE_OK)throw Error(std::string("manager database: ")+(db?sqlite3_errmsg(db):"cannot allocate connection"));
@@ -84,6 +85,11 @@ void init_schema(Database& db){
    "CREATE TABLE active(slot INTEGER PRIMARY KEY CHECK(slot=1),digest TEXT NOT NULL,start TEXT NOT NULL,seed INTEGER NOT NULL);"
    "PRAGMA user_version=1;"
   );
+  version=1;
+ }
+ if(version==1){
+  db.exec("CREATE TABLE save_slots(name TEXT PRIMARY KEY NOT NULL,digest TEXT NOT NULL,profile_digest TEXT NOT NULL);"
+          "PRAGMA user_version=2;");
  }else if(version!=schema_version)throw Error("unsupported manager database schema");
  transaction.commit();
 }
@@ -131,6 +137,17 @@ void insert(Database& db,const InstalledMod& mod){
   edge.text(1,mod.digest);edge.text(2,dep.id);edge.text(3,dep.constraint);edge.done();
  }
 }
+void check_slot(std::string_view slot){
+ if(slot.empty()||slot.size()>64||!std::all_of(slot.begin(),slot.end(),[](char c){
+  return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-';
+ }))throw Error("invalid save slot name");
+}
+SaveSlot slot_row(Statement& s){
+ SaveSlot result{s.text(0),s.text(1),s.text(2)};
+ check_slot(result.name);
+ if(!valid_digest(result.digest)||!valid_digest(result.profile))throw Error("save slot identity");
+ return result;
+}
 Json lock_doc(const std::vector<InstalledMod>& mods){
  Json::Array selected;for(auto& mod:mods)selected.push_back(mod.summary());
  return Json(Json::Object{{"packages",Json(std::move(selected))},{"schema_version",Json(std::int64_t(1))}});
@@ -143,15 +160,15 @@ bool is_prefix_directory(const fs::path& ancestor,fs::path child){
 }
 }
 struct ModManager::Impl {
- fs::path root,cache,profiles;
+ fs::path root,cache,profiles,save_dir;
  std::unique_ptr<Database> db;
- explicit Impl(const fs::path& dir):root(detail::absolute_checked(dir)),cache(root/"packages"),profiles(root/"compiled"){
+ explicit Impl(const fs::path& dir):root(detail::absolute_checked(dir)),cache(root/"packages"),profiles(root/"compiled"),save_dir(root/"saves"){
   if(root==root.root_path())throw Error("manager requires dedicated directory");
-  detail::ensure_directory(root);detail::ensure_directory(cache);detail::ensure_directory(profiles);
+  detail::ensure_directory(root);detail::ensure_directory(cache);detail::ensure_directory(profiles);detail::ensure_directory(save_dir);
   db=std::make_unique<Database>(root/"manager.sqlite");init_schema(*db);
  }
  void check_paths()const{
-  detail::require_directory(root);detail::require_directory(cache);detail::require_directory(profiles);
+  detail::require_directory(root);detail::require_directory(cache);detail::require_directory(profiles);detail::require_directory(save_dir);
   detail::require_regular(root/"manager.sqlite");
  }
  std::vector<InstalledMod> all()const{
@@ -179,12 +196,48 @@ struct ModManager::Impl {
   if(!valid_digest(out.digest)||out.start.empty()||out.start.size()>128||s.row())throw Error("active profile metadata");
   return out;
  }
+ SaveSlot slot(std::string_view name)const{
+  check_slot(name);check_paths();
+  Statement s(*db,"SELECT name,digest,profile_digest FROM save_slots WHERE name=?1");s.text(1,name);
+  if(!s.row())throw Error("unknown save slot");
+  auto result=slot_row(s);if(result.name!=name||s.row())throw Error("save slot identity");return result;
+ }
+ std::string read_save(const SaveSlot& slot)const{
+  auto raw=detail::read_file_bounded(save_dir/(slot.digest+".json"),save_limit);
+  if(sha256(raw)!=slot.digest)throw Error("save blob digest mismatch");
+  return raw;
+ }
+ LifeGame decode(std::string_view profile,std::string_view raw,bool allow_vault=false)const{
+  auto path=profile_path(profile);detail::require_regular(path);
+  Pack p(path);if(p.fingerprint()!=profile)throw Error("save profile digest mismatch");
+  return LifeGame::restore(p,raw,allow_vault);
+ }
+ SaveSlot store_save(std::string_view name,std::string_view profile,std::string_view raw,bool allow_vault){
+  check_slot(name);if(!valid_digest(profile)||raw.size()>save_limit)throw Error("save input budget or identity");
+  check_paths();Transaction tx(*db);
+  // Replay the entire journal on the pinned profile identity before publishing.
+  // This never reads or writes the player-authorized external data vault.
+  auto restored=decode(profile,raw,allow_vault);auto canonical=restored.save();
+  auto digest=sha256(canonical);
+  {
+   Statement existing(*db,"SELECT name FROM save_slots WHERE name=?1");existing.text(1,name);
+   if(!existing.row()&&scalar(*db,"SELECT count(*) FROM save_slots")>=static_cast<std::int64_t>(slot_limit))
+    throw Error("save slot count");
+  }
+  detail::Stage stage(save_dir);auto staged=stage.path()/"save.json";
+  detail::write_staged_file(staged,canonical,save_limit);
+  detail::publish_blob(staged,save_dir/(digest+".json"),digest);
+  Statement put(*db,"INSERT OR REPLACE INTO save_slots(name,digest,profile_digest) VALUES(?1,?2,?3)");
+  put.text(1,name);put.text(2,digest);put.text(3,profile);put.done();tx.commit();
+  return {std::string(name),std::move(digest),std::string(profile)};
+ }
  fs::path profile_path(std::string_view digest)const{
   if(!valid_digest(digest))throw Error("invalid profile digest");
   return profiles/(std::string(digest)+".dspack");
  }
 };
 Json InstalledMod::summary()const{return Json(Json::Object{{"id",Json(manifest.id)},{"version",Json(manifest.version)},{"sha256",Json(digest)}});}
+Json SaveSlot::summary()const{return Json(Json::Object{{"name",Json(name)},{"sha256",Json(digest)},{"profile_sha256",Json(profile)}});}
 Json ActiveProfile::summary()const{return Json(Json::Object{{"sha256",Json(digest)},{"start",Json(start)},{"seed",Json(seed)}});}
 Json installed_summaries(const std::vector<InstalledMod>& mods){Json::Array result;for(auto& m:mods)result.push_back(m.summary());return Json(std::move(result));}
 ModManager::ModManager(const fs::path& root):impl_(std::make_unique<Impl>(root)){}
@@ -265,4 +318,26 @@ LifeGame ModManager::load()const{
  Pack pack(path);if(pack.fingerprint()!=info.digest)throw Error("active profile digest mismatch");
  return LifeGame::from_pack(pack,info.start,info.seed);
 }
+std::vector<SaveSlot> ModManager::saves()const{
+ impl_->check_paths();Statement s(*impl_->db,"SELECT name,digest,profile_digest FROM save_slots ORDER BY name LIMIT 257");
+ std::vector<SaveSlot> out;
+ while(s.row()){if(out.size()>=slot_limit)throw Error("save slot count");out.push_back(slot_row(s));}
+ return out;
+}
+SaveSlot ModManager::save_game(std::string_view name,std::string_view profile,const LifeGame& game){
+ // The live native game is already authorized for its in-memory vault, if
+ // present. Arbitrary imported JSON cannot grant itself this permission.
+ return impl_->store_save(name,profile,game.save(),game.vault_snapshot().has_value());
+}
+SaveSlot ModManager::import_save(std::string_view name,std::string_view profile,std::string_view raw){
+ return impl_->store_save(name,profile,raw,false);
+}
+std::string ModManager::export_save(std::string_view name)const{
+ return impl_->read_save(impl_->slot(name));
+}
+LifeGame ModManager::restore_save(std::string_view name,bool allow_vault)const{
+ auto slot=impl_->slot(name);auto raw=impl_->read_save(slot);
+ return impl_->decode(slot.profile,raw,allow_vault);
+}
+
 }

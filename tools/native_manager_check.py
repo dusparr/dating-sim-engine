@@ -9,6 +9,7 @@ from pathlib import Path
 
 from tools.compile_profile import pack_directory
 from tools.life_demo import ROOT, START
+from tools.life_save import save as python_save
 from tools.local_manager import game_from_pack
 from tools.native_parity import snapshot
 from tools.pack import Pack, pack
@@ -23,9 +24,9 @@ def manager_parity(exe, tmp, python_manager):
         if not condition:
             raise AssertionError(message)
 
-    def command(*args, roots=None, failure=False, directory=root):
+    def command(*args, roots=None, failure=False, directory=root, raw_input=None):
         result = subprocess.run([str(exe), str(directory), *map(str, args)],
-                                input=None if roots is None else json.dumps(roots),
+                                input=raw_input if raw_input is not None else (None if roots is None else json.dumps(roots)),
                                 encoding="utf-8", capture_output=True)
         expected = 1 if failure else 0
         expect(result.returncode == expected,
@@ -125,23 +126,28 @@ def manager_parity(exe, tmp, python_manager):
 
     # Installed candidates and dependency cycles are distinct from recursive
     # catalog traversal; the finite dependency graph selects each identity once.
-    a1 = fixture("test.cycle-a", deps=[("test.cycle-b", "*")])
-    a2 = fixture("test.cycle-a", version="10.0.0", deps=[("test.cycle-b", "*")])
-    b = fixture("test.cycle-b", deps=[("test.cycle-a", "*")])
-    bad_engine = fixture("test.cycle-a", version="20.0.0", engine=">=99.0.0")
-    clash = fixture("test.clash", conflicts=["test.cycle-b"])
+    a1 = fixture("test.cycle.a", deps=[("test.cycle.b", "*")])
+    a2 = fixture("test.cycle.a", version="10.0.0", deps=[("test.cycle.b", "*")])
+    b = fixture("test.cycle.b", deps=[("test.cycle.a", "*")])
+    bad_engine = fixture("test.cycle.a", version="20.0.0", engine=">=99.0.0")
+    clash = fixture("test.clash", conflicts=["test.cycle.b"])
     for path in (a1, a2, b, bad_engine, clash):
         command("install", path)
-    expect([m["version"] for m in command("versions", "test.cycle-a")] == ["20.0.0", "10.0.0", "1.0.0"],
+    expect([m["version"] for m in command("versions", "test.cycle.a")] == ["20.0.0", "10.0.0", "1.0.0"],
            "numeric version ordering")
-    selected = command("plan", roots={"test.cycle-a": "*"})
-    expect([(m["id"],m["version"]) for m in selected] == [("test.cycle-a","10.0.0"),("test.cycle-b","1.0.0")],
+    selected = command("plan", roots={"test.cycle.a": "*"})
+    expect([(m["id"],m["version"]) for m in selected] == [("test.cycle.a","10.0.0"),("test.cycle.b","1.0.0")],
            "cycle selection and engine compatibility")
-    command("plan", roots={"test.cycle-a": "*", "test.clash": "*"}, failure=True)
-    malformed = fixture("test.invalid-life", extra={"life.json": b'{"bad":true}'})
+    command("plan", roots={"test.cycle.a": "*", "test.clash": "*"}, failure=True)
+    malformed = fixture("test.invalid.life", extra={"life.json": b'{"bad":true}'})
     command("install", malformed)
-    command("activate", START, 0, roots={**roots, "test.invalid-life":"*"}, failure=True)
+    command("activate", START, 0, roots={**roots, "test.invalid.life":"*"}, failure=True)
     expect(command("active") == seeded, "semantic failure changed active")
+    # Legacy manifest grammar also admits hyphens, but playable owner/key
+    # namespaces are more restrictive (in both Python and native gameplay).
+    command("install", fixture("test.bad-owner"))
+    command("activate", START, 0, roots={**roots, "test.bad-owner":"*"}, failure=True)
+    expect(command("active") == seeded, "incompatible namespace changed active")
 
     # Rebuild index from a Python-compatible cache, importing an orphaned blob.
     orphan = fixture("test.orphan")
@@ -164,14 +170,14 @@ def manager_parity(exe, tmp, python_manager):
     expect(command("versions", "test.orphan") == [], "removed blob persisted in catalog")
     # Verify actual SQLite persistence and index shape from another process.
     with sqlite3.connect(root / "manager.sqlite") as db:
-        expect(db.execute("PRAGMA user_version").fetchone() == (1,), "manager schema")
+        expect(db.execute("PRAGMA user_version").fetchone() == (2,), "manager schema")
         expect(db.execute("SELECT count(*) FROM packages").fetchone() == (len(rebuilt),), "SQLite catalog row count")
         expect(db.execute("SELECT count(*) FROM compiled").fetchone() == (1,), "SQLite compiled index")
         expect(db.execute("SELECT digest FROM active").fetchone() == (seeded["sha256"],), "SQLite active pointer")
     # A thousand small files collapse into one pack, repeated bytes deduplicated.
     author = tmp / "author with spaces 日本語"
     author.mkdir()
-    manifest = dict(id="test.many-files",version="1.0.0",engine="*",dependencies=[],conflicts=[],provides=[])
+    manifest = dict(id="test.many.files",version="1.0.0",engine="*",dependencies=[],conflicts=[],provides=[])
     (author / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (author / "parts").mkdir()
     for i in range(1000):
@@ -199,6 +205,59 @@ def manager_parity(exe, tmp, python_manager):
         command("pack-install", author, failure=True)
         (author / "symlink.json").unlink()
     command("pack-install", root, failure=True)
+    # Save slots store v2 JSON and exact original compiled-profile identity,
+    # independent of the active slot. Failed saves never replace an old slot.
+    expect(command("saves") == [], "initial save slots")
+    command("restore", "missing", failure=True)
+    commands = [
+        {"op":"travel","route":"sample.town.station_campus"},
+        {"op":"start","activity":"sample.social.chat","partner":"sample.people.alma"},
+        {"op":"choose","choice":"kind"},
+        {"op":"choose","choice":"leave"},
+    ]
+    game = game_from_pack(expected_path, START, 19)
+    for item in commands:
+        game.command(item["op"], **{k:v for k,v in item.items() if k!="op"})
+    path = tmp / "python-managed-save.json"
+    python_save(game,path)
+    python_bytes = path.read_bytes()
+    saved = command("save", "date_1", roots=commands)
+    expect(saved["profile_sha256"] == seeded["sha256"] and saved["name"] == "date_1", "save profile identity")
+    blob = root/"saves"/(saved["sha256"]+".json")
+    expect(blob.read_bytes() == python_bytes, "managed save byte parity")
+    expect(command("saves") == [saved], "save slot listing")
+    expect(command("export-save", "date_1") == json.loads(python_bytes), "managed save export")
+    expect(command("restore", "date_1") == snapshot(game), "managed save restore")
+    imported_save = command("import-save", "copy", seeded["sha256"], raw_input=python_bytes.decode("utf-8"))
+    expect(imported_save["sha256"] == saved["sha256"], "managed import dedup")
+    expect(len(list((root/"saves").glob("*.json"))) == 1, "save payload dedup")
+    command("save", "../escape", roots=[], failure=True)
+    command("save", "date_1", roots=[{"op":"unknown"}], failure=True)
+    corrupted = dict(json.loads(python_bytes), fingerprint="0"*64)
+    command("import-save", "date_1", seeded["sha256"], roots=corrupted, failure=True)
+    command("import-save", "date_1", "0"*64, raw_input=python_bytes.decode("utf-8"), failure=True)
+    unauthorized = dict(json.loads(python_bytes), vault_initial={})
+    command("import-save", "date_1", seeded["sha256"], roots=unauthorized, failure=True)
+    expect(command("restore", "date_1") == snapshot(game), "failed overwrite preserved slot")
+    # Actual different compiled content (not just another seed or start).
+    other = command("activate", START, 7, roots={**roots,"test.many.files":"*"})
+    expect(other["sha256"] != seeded["sha256"], "different profile digest")
+    expect(command("restore", "date_1") == snapshot(game), "old profile save after switching mods")
+    expect(command("active") == other, "restore altered active profile")
+    command("import-save", "date_1", other["sha256"], raw_input=python_bytes.decode("utf-8"), failure=True)
+    # Data and profile integrity checked on every restore.
+    blob.write_bytes(python_bytes+b" ")
+    command("restore", "date_1", failure=True)
+    command("export-save", "date_1", failure=True)
+    blob.write_bytes(python_bytes)
+    actual_path.write_bytes(old[:-1]+bytes([old[-1]^1]))
+    command("restore", "date_1", failure=True)
+    actual_path.write_bytes(old)
+    expect(command("restore", "date_1") == snapshot(game), "repaired profile restore")
+    replaced = command("save", "date_1", roots=[])
+    expect(replaced["profile_sha256"] == other["sha256"] and replaced["sha256"] != saved["sha256"],
+           "explicit slot overwrite")
+    expect(command("restore", "copy") == snapshot(game), "other slot preserved")
     # Explicit migration of a Python cache by copying the content-addressed blobs
     # (no Python active pointer or remote registry state is automatically adopted).
     imported = tmp / "imported-library"
@@ -207,8 +266,15 @@ def manager_parity(exe, tmp, python_manager):
         shutil.copyfile(path, imported / "packages" / path.name)
     expect(len(command("refresh", directory=imported)) == 3, "Python cache import")
     expect(command("activate", START, 0, roots=roots, directory=imported) == metadata, "imported profile parity")
+    # A schema-1 library migrates without losing installed/active metadata.
+    with sqlite3.connect(imported / "manager.sqlite") as db:
+        db.execute("DROP TABLE save_slots")
+        db.execute("PRAGMA user_version=1")
+    expect(command("saves", directory=imported) == [], "schema 1 -> 2 save migration")
+    expect(command("active", directory=imported) == metadata, "schema migration preserved active")
+    expect(len(command("list", directory=imported)) == 3, "schema migration preserved packages")
     # Forward-incompatible DB version fails closed.
     with sqlite3.connect(imported / "manager.sqlite") as db:
         db.execute("PRAGMA user_version=99")
     command("list", directory=imported, failure=True)
-    print(f"{checks} native manager integration assertions passed; Python-byte-identical mods/profiles and 1,001-entry deduplicated pack", flush=True)
+    print(f"{checks} native manager integration assertions passed; Python-byte-identical mods/profiles/saves and 1,001-entry deduplicated pack", flush=True)

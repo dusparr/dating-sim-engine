@@ -16,6 +16,8 @@ void require_regular(const fs::path&);
 std::string fingerprint_file(const fs::path&,std::uint64_t cap=max_pack_bytes);
 void copy_file_bounded(const fs::path&,const fs::path&);
 void flush_file(const fs::path&);
+std::string read_file_bounded(const fs::path&,std::uint64_t cap);
+void write_staged_file(const fs::path&,std::string_view,std::uint64_t cap);
 class Stage {
  fs::path path_;
 public:

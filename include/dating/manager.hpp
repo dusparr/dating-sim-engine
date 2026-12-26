@@ -15,6 +15,10 @@ struct ActiveProfile {
  std::int64_t seed;
  Json summary() const;
 };
+struct SaveSlot {
+ std::string name,digest,profile;
+ Json summary() const;
+};
 class ModManager {
  struct Impl;
  std::unique_ptr<Impl> impl_;
@@ -36,6 +40,15 @@ public:
  ActiveProfile activate(const Roots&,std::string_view start,std::int64_t seed=0);
  ActiveProfile active() const;
  LifeGame load() const;
+ // Explicit trusted-host save slots; preserve the original compiled profile.
+ // Import is inert v2 JSON, verified by replay before publishing.
+ std::vector<SaveSlot> saves() const;
+ SaveSlot save_game(std::string_view slot,std::string_view profile,const LifeGame&);
+ SaveSlot import_save(std::string_view slot,std::string_view profile,std::string_view bytes);
+ std::string export_save(std::string_view slot) const;
+ // Only a separately authorized player-facing host may set allow_vault.
+ // Replay is in memory and never opens or flushes the external vault.
+ LifeGame restore_save(std::string_view slot,bool allow_vault=false) const;
 };
 Json installed_summaries(const std::vector<InstalledMod>&);
 }

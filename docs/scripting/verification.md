@@ -78,3 +78,34 @@ rejections, 66 scheduling/content snapshots, 14 malformed package rejections
 and Python/POSIX vault interoperability all passed. The local fixture pipeline
 does not run GitHub Actions or contact remote providers. The Windows-specific
 runtime, CMake configuration and PowerShell wrapper remain unexecuted here.
+
+## Managed native save slots
+
+Database schema 2 adds named save slots pointing to the exact SHA-256 of the v2
+journal and compiled profile. The schema-1-to-2 migration preserves installed
+metadata and the active profile. The final local UBSan run passed **153 native
+manager integration assertions** (including managed save import/export,
+byte-identical Python save bytes, deduplicated immutable payload, slot overwrite
+rollback, restoration after switching to a different compiled profile,
+corrupted save/profile rejection, and schema migration). It additionally passed
+**11 native authorized-save-host assertions** exercising the approved vault with
+an actual game/minigame, a host-created authorized slot, refusal without a fresh
+grant, explicit authorized in-memory restoration, refusal of unauthorized import
+and no implicit external vault writes.
+
+All 97 core assertions, 102 gameplay assertions, 110 Python unit tests, original
+discovery test, script/game/save/scheduling parity and malformed-package
+rejections passed. The same native test pipeline ran successfully in
+--build-dir mode against the locally built Linux executables with SQLite 3.46.1
+and UBSan. This exercises the prebuilt-executable driver but not MSVC, CMake or
+the Windows filesystem APIs. As in the preceding local manager run, the
+temporary SQLite C ABI declaration header was only for local testing; normal
+builds require the official development headers. No artifacts, runners or
+Actions were used.
+
+The tests exposed an existing distinction between the manifest ID grammar and
+playable owner namespaces: a hyphenated manifest identity may install but
+cannot be activated in either gameplay runtime. The regression verifies the
+native manager preserves the current profile when this occurs; the portable
+authoring guidance now lists the intersection of the two grammars. The
+underlying grammar mismatch has not been changed in this increment.
