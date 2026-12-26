@@ -2,6 +2,8 @@
 
 The Life host adds game-specific capabilities to the restricted [Safe Script grammar](script.md). These are explicit, bounded engine calls, not Python objects or methods. A mod describes its own mechanics with JSON and script text embedded in JSON. Native code, Python imports, OS processes, arbitrary file/network access and dynamic execution are not supported.
 
+The C++20 headless candidate implements these life capabilities and runs existing reference profiles. See [native migration](../native-port.md) for the portable syntax subset, test commands and host limitations. The desktop remains on the Python reference; the native runtime retains the existing version-2 save journal for shared-write profiles.
+
 ## Script hook placement
 
 For an activity record in life.json, any of these optional fields accepts Safe Script:

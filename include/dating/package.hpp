@@ -15,7 +15,7 @@ struct PackEntry {
  auto operator<=>(const PackEntry&) const=default;
 };
 class Pack {
- std::ifstream file_;std::uint64_t base_=0;std::string kind_;
+ std::ifstream file_;std::uint64_t base_=0,size_=0;std::string kind_;
  std::map<std::string,PackEntry,std::less<>> entries_;
  void stream(const PackEntry&,std::string* result);
 public:
@@ -26,5 +26,7 @@ public:
  // Only trusted host chooses a path and read cap. Never extract a package to disk.
  std::string read(std::string_view name,std::uint64_t cap=2u*1024u*1024u);
  void verify();
+ // Digest of the entire opened, stable package, including its index.
+ std::string fingerprint();
 };
 }

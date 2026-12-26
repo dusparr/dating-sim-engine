@@ -96,25 +96,45 @@ public:
  Parser(std::string_view s,JsonLimits l):input(s),lim(l){if(input.size()>lim.bytes||!lim.nodes||lim.depth>128)fail("JSON input budget");}
  Json parse(){auto v=value(0);space();if(pos!=input.size())fail("trailing JSON");return v;}
 };
-void quote(std::string& out,std::string_view s){
+void quote(std::string& out,std::string_view s,bool ascii){
  static constexpr char hex[]="0123456789abcdef";
- out+='"';for(unsigned char c:s){
+ auto escape=[&](std::uint32_t cp){out+="\\u";for(int shift=12;shift>=0;shift-=4)out+=hex[(cp>>shift)&15];};
+ out+='"';
+ for(std::size_t i=0;i<s.size();){
+  auto c=static_cast<unsigned char>(s[i++]);
   if(c=='"'||c=='\\'){out+='\\';out+=static_cast<char>(c);}
-  else if(c<32){out+="\\u00";out+=hex[c>>4];out+=hex[c&15];}
-  else out+=static_cast<char>(c);
- }out+='"';
+  else if(c<32){
+   if(ascii&&(c=='\b'||c=='\f'||c=='\n'||c=='\r'||c=='\t')){
+    out+='\\';out+=c=='\b'?'b':c=='\f'?'f':c=='\n'?'n':c=='\r'?'r':'t';
+   }else escape(c);
+  }else if(ascii&&c>=127){
+   if(c==127){escape(c);continue;}
+   unsigned n=0;std::uint32_t cp=0,min=0;
+   if(c>=0xc2&&c<=0xdf){n=1;cp=c&31;min=0x80;}
+   else if(c>=0xe0&&c<=0xef){n=2;cp=c&15;min=0x800;}
+   else if(c>=0xf0&&c<=0xf4){n=3;cp=c&7;min=0x10000;}
+   else throw Error("invalid UTF-8 for canonical serialization");
+   if(n>s.size()-i)throw Error("truncated UTF-8 for canonical serialization");
+   for(unsigned k=0;k<n;++k){auto b=static_cast<unsigned char>(s[i++]);if((b&0xc0)!=0x80)throw Error("invalid UTF-8 for canonical serialization");cp=(cp<<6)|(b&63);}
+   if(cp<min||cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))throw Error("invalid UTF-8 for canonical serialization");
+   if(cp<=0xffff)escape(cp);
+   else{cp-=0x10000;escape(0xd800|(cp>>10));escape(0xdc00|(cp&1023));}
+  }else out+=static_cast<char>(c);
+ }
+ out+='"';
 }
-void emit(std::string& out,const Json& j){
+void emit(std::string& out,const Json& j,bool ascii){
  if(j.is<std::nullptr_t>())out+="null";
  else if(j.is<bool>())out+=j.as<bool>()?"true":"false";
  else if(j.is<std::int64_t>())out+=std::to_string(j.as<std::int64_t>());
- else if(j.is<std::string>())quote(out,j.as<std::string>());
- else if(j.is<Json::Array>()){out+='[';bool comma=false;for(auto& x:j.as<Json::Array>()){if(comma)out+=',';comma=true;emit(out,x);}out+=']';}
- else{out+='{';bool comma=false;for(auto& [k,v]:j.as<Json::Object>()){if(comma)out+=',';comma=true;quote(out,k);out+=':';emit(out,v);}out+='}';}
+ else if(j.is<std::string>())quote(out,j.as<std::string>(),ascii);
+ else if(j.is<Json::Array>()){out+='[';bool comma=false;for(auto& x:j.as<Json::Array>()){if(comma)out+=',';comma=true;emit(out,x,ascii);}out+=']';}
+ else{out+='{';bool comma=false;for(auto& [k,v]:j.as<Json::Object>()){if(comma)out+=',';comma=true;quote(out,k,ascii);out+=':';emit(out,v,ascii);}out+='}';}
 }
 }
 Json parse_json(std::string_view s,JsonLimits l){return Parser(s,l).parse();}
-std::string dump_json(const Json& j){std::string s;emit(s,j);return s;}
+std::string dump_json(const Json& j){std::string s;emit(s,j,false);return s;}
+std::string dump_json_ascii(const Json& j){std::string s;emit(s,j,true);return s;}
 void fields(const Json& j,std::initializer_list<std::string_view> req,std::initializer_list<std::string_view> opt){
  const auto& o=j.as<Json::Object>();for(auto k:req)if(!o.contains(k))throw Error("missing field: "+std::string(k));
  for(auto& [k,v]:o)if(std::find(req.begin(),req.end(),k)==req.end()&&std::find(opt.begin(),opt.end(),k)==opt.end())throw Error("unexpected field: "+k);

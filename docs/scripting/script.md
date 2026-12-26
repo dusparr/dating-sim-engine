@@ -1,6 +1,6 @@
 # Safe Script: Python-shaped, engine-defined language (prototype)
 
-Safe Script is **not Python**. Authors may use familiar syntax, but the engine parses a restricted grammar, validates the whole syntax tree and interprets only explicitly supported constructs. No Python bytecode, eval, exec, imports, object attributes, host callbacks, native modules, subprocesses, filesystem, network or dynamic loading are available. The Python prototype uses ast.parse for parsing only; a production native interpreter and independent security review are still required.
+Safe Script is **not Python**. Authors may use familiar syntax, but the engine parses a restricted grammar, validates the whole syntax tree and interprets only explicitly supported constructs. No Python bytecode, eval, exec, imports, object attributes, host callbacks, native modules, subprocesses, filesystem, network or dynamic loading are available. The Python prototype uses ast.parse for parsing only; a C++20 interpreter is also implemented as a headless candidate. Independent security review is still required. Use the portable grammar and [native migration notes](../native-port.md#script-portability) when authoring; Python-only syntax spellings are not guaranteed to port.
 
 ## Authoring
 
@@ -44,7 +44,7 @@ The script increases example.training by 12. In the playable Game, example must 
 | append(list, scalar) | Return new list with value appended. |
 | put(map, string_key, scalar) | Return new map with updated key. |
 
-There is no generic call-by-name, reflection, class construction, mutable shared object, or access to the host's object model. Builtins are explicitly dispatched in tools/safe_script.py. Only the host supplies the state write check and context. Without a host check, writes fail. Playable Game uses a uniform policy: any installed mod namespace is writable by any enabled mod, with host/runtime namespaces reserved. The standalone World and EventRegistry retain optional historical owner-restricted policies. Authors cannot grant themselves filesystem privileges. See mod_storage.md.
+There is no generic call-by-name, reflection, class construction, mutable shared object, or access to the host's object model. Builtins are explicitly dispatched in tools/safe_script.py and src/script.cpp; the native life host registers only the fixed capability list in src/life.cpp. Only the host supplies the state write check and context. Without a host check, writes fail. Playable Game uses a uniform policy: any installed mod namespace is writable by any enabled mod, with host/runtime namespaces reserved. The standalone World and EventRegistry retain optional historical owner-restricted policies. Authors cannot grant themselves filesystem privileges. See mod_storage.md.
 
 ## Dialogue control flow
 

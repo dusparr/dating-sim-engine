@@ -43,7 +43,7 @@ Pack::Pack(const std::filesystem::path& path){
  if(!std::filesystem::is_regular_file(path))throw Error("not a regular package");
  file_.open(path,std::ios::binary);if(!file_)throw Error("cannot open package");
  file_.seekg(0,std::ios::end);auto end=file_.tellg();if(end<16)throw Error("package header");
- auto size=static_cast<std::uint64_t>(end);file_.seekg(0);
+ auto size=static_cast<std::uint64_t>(end);size_=size;file_.seekg(0);
  std::array<char,16> header{};exact(file_,header.data(),header.size());
  if(std::string_view(header.data(),8)!="DSPACK01")throw Error("package magic");
  std::uint64_t n=0;for(unsigned i=0;i<8;++i)n|=std::uint64_t(static_cast<unsigned char>(header[8+i]))<<(8*i);
@@ -82,4 +82,13 @@ void Pack::verify(){
  std::set<PackEntry> seen;std::uint64_t total=0;
  for(auto& [name,e]:entries_)if(seen.insert(e).second){if(e.length>max_pack_data-total)throw Error("verification budget");total+=e.length;stream(e,nullptr);}
 }
+std::string Pack::fingerprint(){
+ file_.clear();file_.seekg(0,std::ios::end);auto end=file_.tellg();
+ if(end<0||static_cast<std::uint64_t>(end)!=size_)throw Error("package size changed");
+ file_.seekg(0);if(!file_)throw Error("package seek");
+ Digest h;std::array<char,65536> buf{};auto left=size_;
+ while(left){auto n=static_cast<std::size_t>(std::min<std::uint64_t>(left,buf.size()));exact(file_,buf.data(),n);h.add(buf.data(),n);left-=n;}
+ return h.finish();
+}
+
 }

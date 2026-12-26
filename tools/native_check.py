@@ -107,11 +107,11 @@ def main():
                  "-I", REPO/"include", "-g", "-O1"]
         if args.sanitize:
             flags += ["-fsanitize=undefined", "-fno-sanitize-recover=all"]
-        sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name != "native_inspect.cpp")
+        sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name not in ("native_inspect.cpp", "native_replay.cpp"))
         run(args.cxx, *flags, "-c", *sources, cwd=tmp)
         objects = sorted(tmp.glob("*.o"))
-        test, discovery, exe = (tmp/name for name in ("native_core_test", "discovery_test", "dating_inspect"))
-        for source, target in [(REPO/"tests/native_core.cpp", test), (REPO/"src/native_inspect.cpp", exe)]:
+        test, discovery, exe, game, script, replay = (tmp/name for name in ("native_core_test", "discovery_test", "dating_inspect", "native_game_test", "native_script_driver", "dating_replay"))
+        for source, target in [(REPO/"tests/native_core.cpp", test), (REPO/"src/native_inspect.cpp", exe), (REPO/"tests/native_game.cpp", game), (REPO/"tests/native_script_driver.cpp", script), (REPO/"src/native_replay.cpp", replay)]:
             run(args.cxx, *flags, source, *objects, "-lcrypto", "-o", target)
         run(args.cxx, *flags, REPO/"tests/discovery.cpp", "-o", discovery)
         run(test)
@@ -119,6 +119,23 @@ def main():
         print("Existing C++ discovery test passed", flush=True)
         manager = Manager(tmp/"reference")
         reference(manager)
+        # Cross-language vault format and explicit native host flush (POSIX only).
+        if os.name == "posix":
+            from tools.mod_storage import DataVault
+            vault_dir = tmp/"approved-vault"
+            vault_dir.mkdir()
+            vault = DataVault(vault_dir)
+            initial = {"mine.initial": 3, "mine.unicode": "é"}
+            vault.write(initial, expected={})
+            run(game, manager.active()[0], vault_dir)
+            expect(vault.read() == dict(initial, **{"mine.native": 7, "sample.social.festival_wins": 1}),
+                   "native-written vault did not match Python reader")
+            print("Python/native approved vault file interoperability passed", flush=True)
+        else:
+            run(game, manager.active()[0])
+        from tools.native_parity import script_parity, game_parity
+        script_parity(script)
+        game_parity(replay, manager.active()[0], tmp)
         ticks = [0, 479, 480, 719, 720, 735, 1079, 1080, 5*1440+480, 6*1440+480, 7*1440+480]
         seeds = [0, 1, 999]
         count = compare(exe, manager, ticks, seeds)

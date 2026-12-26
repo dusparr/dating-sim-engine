@@ -14,6 +14,7 @@ void json_tests(){
  auto a=j(R"({"a":[true,null,-9223372036854775808,"\ud83d\ude00"],"z":"é"})");
  check(a.at("a").as<Json::Array>()[2].as<std::int64_t>()==std::numeric_limits<std::int64_t>::min());
  check(a.at("a").as<Json::Array>()[3].as<std::string>()=="😀");check(j(dump_json(a))==a);
+ check(dump_json_ascii(j(R"JSON({"a":"\u0000\b\f\n\r\t\u007f😀é/\\"})JSON"))==R"JSON({"a":"\u0000\b\f\n\r\t\u007f\ud83d\ude00\u00e9/\\"})JSON");
  for(auto bad:{"{\"x\":1,\"x\":2}","[1,]","01","1.5","NaN","9223372036854775808","false x","\"\\ud800\"","\"\\udc00\"","{\"x\":1,}","[\"\xc0\xaf\"]","[\"\xed\xa0\x80\"]"})rejects([&]{j(bad);});
  rejects([]{parse_json("[[[0]]]",{100,100,1});});rejects([]{parse_json("[1,2,3]",{100,2,10});});
  rejects([]{parse_json("true",{3,10,10});});rejects([]{bounded_integer(j("true"),0,1);});

@@ -1,6 +1,6 @@
 # Native C++20 migration
 
-The Python engine remains the runnable reference and authoring toolchain. The native core is a parallel, source-compatible-with-existing-content implementation, not yet the gameplay executable. There are no mod-provided DLLs, executables, native plugins, embedded Python interpreters or arbitrary OS calls.
+The C++20 engine is now a headless gameplay candidate, running existing packed content without embedding Python. The Python engine remains the reference, mod installation/authoring toolchain and desktop presentation; both gameplay cores use the version-2 deterministic save journal. No mod DLLs, executables, plugins, generic FFI or OS calls are supported.
 
 ## Build and verify locally
 
@@ -19,7 +19,7 @@ python -m tools.native_check
 python -m tools.native_check --sanitize
 ```
 
-The latter uses GCC/Clang undefined-behavior sanitizer. It builds the core and CLI with warnings enabled, executes native tests, creates temporary profile packs using the Python manager, compares native scheduling and content counts across seeds and times, and rejects malformed containers. It does not contact providers, launch runners or upload artifacts.
+The latter uses GCC/Clang undefined-behavior sanitizer. It builds the core and CLI with strict warnings, executes native tests and creates temporary profile packs using the Python manager. It compares native scheduling and full gameplay command snapshots with Python, checks script arithmetic/control flow and rejection behavior, verifies vault interoperability on POSIX, and rejects malformed containers. It does not contact providers, launch runners or upload artifacts.
 
 Inspect a profile compiled by the existing Python toolchain:
 
@@ -28,7 +28,35 @@ Inspect a profile compiled by the existing Python toolchain:
 ./build/dating_inspect --verify /path/to/mod.dsmod
 ```
 
-The optional integers are absolute game minute and seed. The first command outputs mod versions, life group counts, entity counts and one deterministic ambient scheduling snapshot (no active conversations or previous placements). The second validates container integrity only, not the semantics or compatibility of its contents.
+The optional integers are absolute game minute and seed. The first command outputs mod versions, life group counts, entity counts and one deterministic ambient scheduling snapshot. The second validates container integrity only, not gameplay semantics or compatibility.
+
+Replay an explicit command sequence in the native gameplay engine:
+
+```sh
+./build/dating_replay /path/to/profile.dspack sample.people.harbor 0 < commands.json
+```
+
+Example commands.json for the bundled reference:
+
+```json
+[
+  {"op":"travel","route":"sample.town.station_campus"},
+  {"op":"start","activity":"sample.social.chat","partner":"sample.people.alma"},
+  {"op":"choose","choice":"kind"},
+  {"op":"choose","choice":"back"},
+  {"op":"choose","choice":"kind"},
+  {"op":"choose","choice":"leave"}
+]
+```
+
+The CLI emits newline-delimited JSON snapshots: initial state and one snapshot per successful command. It validates the pack, life records, world rules, referenced assets, script grammar and command fields. It does not download content, draw graphics or grant storage. The CLI also supports explicit save output and restore from stdin, never automatic file writes:
+
+```sh
+./build/dating_replay /path/to/profile.dspack sample.people.harbor 0 --save < commands.json > save.json
+./build/dating_replay /path/to/profile.dspack --restore < save.json
+```
+
+The restore command denies saves with vault data; only a trusted host that has separately obtained player authorization may replay those. The reference player can return to earlier dialogue nodes, book dates, move between locations, stop minigames, or transfer gifts. The native session journal is bounded to 1,024 commands.
 
 ## Native modules
 
@@ -38,26 +66,36 @@ The optional integers are absolute game minute and seed. The first command outpu
 | `dating/package.hpp` | Read-only DSPACK01, checked offsets and names, streamed SHA-256 verification, deduplicated blob checks, no extraction |
 | `dating/content.hpp` | Mod identity/version/constraint parsing, bounded dependency solver, lock checking, mod-relative JSON includes, aggregate profile budgets |
 | `dating/tags.hpp` | Indexed all/any/exclude selectors, source grants and expiration |
-| `dating/world.hpp` | Location/character validation, cross-mod tag-based ambient scheduling, namespace resolution, bounded tag/state predicates and transactional integer actions |
+| `dating/world.hpp` | Location/character validation, cross-mod ambient scheduling, namespace resolution, tag/state predicates and integer actions |
+| `dating/script.hpp` | Native lexer/parser/validator and immutable bounded scalar/flat collections, functions, loops, fuel, pure exports, explicit host capabilities |
+| `dating/runtime.hpp` | Dialogue choice validation, loops and conditional destinations; bounded reactive events with priority, tag cascades, action records, activity interruption, suspension and resumption |
+| `dating/life.hpp` | Typed life schema, declarative effects, directed relationship tags, inventory, session state, travel, appointments, minigames, pure dependency-checked exports, atomic command journal and compatible version-2 save serialization/replay |
+| `dating/vault.hpp` | Opt-in staged data snapshot; on POSIX a separate trusted-host reader/writer for a fixed JSON file within the approved directory |
 | `discovery.hpp` | Existing bounded cycle-safe catalog traversal skeleton |
 
-The native loader consumes existing `.dsmod` and `.dspack` containers. Python still creates and installs packs, resolves registry sources, runs gameplay and enforces storage authorization. Mod authors do not need a new format or a C++ compiler. The native loader intentionally rejects non-integer JSON numbers and malformed Unicode, sets a cumulative 64 MiB world/life document read budget, and applies a 128-mod profile limit. These are stricter in some cases than the prototype; changes must be documented and tested before native activation replaces Python activation.
+The native loader consumes existing .dsmod and .dspack containers. Python still creates and installs packs, resolves registry sources and presents the desktop. Native and Python can use the existing version-2 journal format for shared-write profiles with matching content, seed, manifest dependencies and full-package fingerprint. Mod authors do not need a new format or C++ compiler. The native loader rejects non-integer JSON numbers and malformed Unicode, sets a cumulative 64 MiB world/life document read budget, and applies a 128-mod profile limit.
 
-## Trust boundaries
+## Script portability
 
-The host, not a mod, chooses the local pack path. SHA-256 validates consistency with the indexed hash; it is not publisher authentication. A compiled lock records the original mod hashes, but an independently supplied profile is not proven to originate from those packages just by inspection. Only pass stable files in the engine-managed cache to the reader. The native reader does not yet implement the Python manager's staging, active-pointer hashing, trusted-origin checks or OS filesystem protections. It does not decode images/audio.
+Native Safe Script recognizes the documented core constructs and uses the same named builtins, including pure exports, game-context calls and the life/vault API. It is parsed by a C++ lexer and recursive-descent parser, **not** a general Python parser or CPython. The portable syntax uses space indentation, decimal integer literals, single/double quoted strings with supported escapes, parentheses/brackets for multiline expressions, and one simple statement per logical line. No adjacent/triple/raw string literals, numeric separators or alternate bases, semicolon, backslash line continuation, tabs in indentation, unsupported Unicode escapes, tuple/attribute syntax, or arbitrary Python syntax. The native parser counts its own syntax nodes and recursion; effective syntax limits can be stricter than Python's AST limits, notably for deeply nested expressions. Both implementations use 16 KiB source, a 1,024-node syntax budget, maximum syntax depth 32, 8,192 fuel units, 16 active calls, 64 locals and flat bounded values. Runtime fuel is logical work accounting, not a precise CPU/time measure. Use both tests for portable mods; do not treat permissive Python-only spelling as a native feature.
 
-World and life records are read; the full script, rule, dialogue and life schemas are **not** validated or executed by this native slice. It must not be used as an activation security gate. Integer actions are a small legacy subset; the host must provide an authorization policy for actual game writes, and this API is not exposed to mod scripts. Native memory safety is not established by unit tests or UBSan alone; fuzzing, reviewed parsers, OS isolation, asset-decoder limits and resource accounting are required for production.
+All static source is validated, including functions and unreachable branches. Runtime dispatch allows only the explicitly named builtins and a fixed list of Life capabilities; no generic dynamic invocation, host objects, native plugin loading or script-driven processes. Pure exports run with no host capabilities, share caller fuel, and require a direct manifest dependency when crossing mod owners.
 
-The intended runtime capability model is unchanged: every enabled mod receives the same validated game-state API; no arbitrary filesystem/network/OS operations. Shared persistent mod storage will be mediated by a host-controlled vault with explicit player approval and bounded read/write operations. Native vault calls are not implemented yet.
+## Trust boundaries and remaining limitations
+
+The host, not a mod, chooses the local pack path. SHA-256 validates consistency with the indexed hash; it is not publisher authentication. A compiled lock records original mod hashes, but an independently supplied profile is not proven to originate from those packages just by inspection. Only pass stable files in the engine-managed cache to the reader. The native reader does not yet implement the Python manager's staging, active-pointer hashing, trusted-origin checks or platform file protections for package inputs. It does not decode images/audio.
+
+The native gameplay candidate validates and executes the shared-write playable Game policy, not the Python standalone strict-owner World or legacy EventRegistry modes. All enabled mods can change validated game state, but cannot mutate arbitrary host state. Unknown and reserved integer namespaces are not writable. Derived relationship tag updates use source grants, and tag cascades and interruptions are bounded. A command stages the entire game state and commits only on success. Native save/restore serializes the version-2 journal as bounded JSON, computes the same canonical content fingerprint using the actual opened package's SHA-256, checks the fingerprint before replay, and validates every command. The host is responsible for writing save bytes to a trusted selected path (no automatic mod-facing file write). This is compatibility/integrity checking, not a cryptographic signature for an untrusted save. Native restores that require vault data need explicit authorization and replay from the saved initial snapshot without disk writes. The production presentation remains unfinished.
+
+The native vault accepts an explicitly approved initial snapshot through a trusted host method before the first command. The script VM cannot authorize itself, access any path or flush a file. Successful commands stage shared data; a separate trusted host must explicitly flush via DataVault::write with its expected previous snapshot. The POSIX file service pins the approved directory and checks its identity, denies symlink/hardlink/special-file targets, uses bounded JSON and atomic replacement, and detects stale expected snapshots. Windows file I/O fails closed; the Python desktop currently owns the player-facing folder picker and flush UI. This is not a cross-process locking protocol or proof against local filesystem races. Keep a dedicated mod-data folder.
+
+The native parser and VM are new implementations, not audited security boundaries. Sanitizer tests, deterministic mutation smoke tests and parity cases are evidence, not comprehensive proof of memory safety or exact compatibility. Production needs process isolation, resource/time limits, fuzzing, reviewed parsers and asset-decoder limits before treating untrusted downloaded content as safe.
 
 ## Next migration increments
 
-1. Port the typed state/life validator and runtime capabilities, including tags, event transactions and rollback.
-2. Port the Python-shaped Safe Script parser/validator and interpreter to a closed native value model with fuel, stack, memory and collection budgets. Match Python traces for loops, functions and malicious scripts. No dynamic native loading.
-3. Port dialogue, relationships, schedules with live state, travel, appointments, inventory, minigames and save/replay.
-4. Move the installed/registry SQLite index, pack compiler, staging, lock/profile activation and approved storage vault into native host services. Keep the existing Python pack/build tooling usable.
-5. Bind the native core to the production visual-novel presentation layer; only expose bounded engine capabilities to content.
-6. Evaluate profiling, fuzzing and Windows/Linux native builds. Keep Python golden tests until these gates pass.
+1. Integrate native save bytes with player-facing atomic save-file handling; port the content-addressed installer, pack compiler, SQLite catalog and transactional profile activation. Keep Python authoring/packing usable.
+2. Implement provider browsing, user-approved downloading, recursive GitHub registry traversal, compatibility checks and the mod-library UI. Nexus and LoversLab integration remain separate from the existing local flow.
+3. Bind the native gameplay core to the production visual-novel presentation layer; expose only bounded capabilities. Port the player-facing vault authorization and flush controls, including a reviewed Windows backend.
+4. Expand golden traces, adversarial fuzzing, performance profiling and Windows/Linux builds before replacing Python as the default runtime.
 
 No runners, Actions workflows, binary releases or uploaded artifacts are added by this migration.

@@ -38,6 +38,8 @@ struct Json {
 struct JsonLimits {std::size_t bytes=8u*1024u*1024u,nodes=500000,depth=64;};
 Json parse_json(std::string_view text,JsonLimits limits={});
 std::string dump_json(const Json& value);
+// Canonical ASCII-escaped compact JSON, matching the Python reference serializer.
+std::string dump_json_ascii(const Json& value);
 void fields(const Json& value,std::initializer_list<std::string_view> required,
             std::initializer_list<std::string_view> optional={});
 std::int64_t bounded_integer(const Json&,std::int64_t lo,std::int64_t hi);
