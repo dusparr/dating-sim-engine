@@ -1,0 +1,153 @@
+"""Local-only native build and cross-language regression checks.
+
+The compiler is invoked by a trusted developer, not by mod content.
+No network, runners, artifacts or persistent build outputs.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from tools.life_demo import ROOT, START, reference
+from tools.life_data import GROUPS
+from tools.local_manager import Manager
+from tools.pack import Pack, HEADER
+from tools.schedule import assignments
+from tools.world import World
+from tools.world_loader import load_pack
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def run(*args, **kwargs):
+    return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
+
+
+def expect(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def inspect(exe, *args):
+    return json.loads(run(exe, *args, capture_output=True).stdout)
+
+
+def compare(exe, manager, ticks, seeds):
+    path, _ = manager.active()
+    with Pack(path) as p:
+        lock = json.loads(p.read("profile.json"))["lock"]["packages"]
+        mods = {m["id"]: m["version"] for m in lock}
+        counts = dict.fromkeys(GROUPS, 0)
+        definitions = {}
+        for mod in mods:
+            prefix = f"mods/{mod}/"
+            definitions[mod] = load_pack(path, prefix=prefix) if prefix+"world.json" in p.entries else {
+                "locations": [], "characters": [], "rules": []}
+            if prefix+"life.json" in p.entries:
+                for group, entries in load_pack(path, "life.json", prefix, GROUPS).items():
+                    counts[group] += len(entries)
+        for package in sorted(manager.cache.glob("*.dsmod")):
+            with Pack(package) as p:
+                expect(inspect(exe, "--verify", package) == {"kind": "mod", "entries": len(p.entries)}, "mod verification")
+    world = World(definitions)
+    for tick in ticks:
+        for seed in seeds:
+            expected = {
+                "mods": mods, "life_counts": counts, "characters": len(world.characters),
+                "locations": len(world.locations), "positions": assignments(
+                    world.tags, world.locations, world.characters, {}, set(), tick, seed),
+            }
+            actual = inspect(exe, path, tick, seed)
+            expect(actual == expected, f"parity at tick={tick}, seed={seed}: {actual} != {expected}")
+    return len(ticks)*len(seeds)
+
+
+def malformed(exe, directory, original):
+    raw = original.read_bytes()
+    digest = hashlib.sha256(b"x").hexdigest()
+    record = [0, 1, digest]
+    def indexed(entries, data=b"x"):
+        index = json.dumps({"kind": "mod", "entries": entries}).encode()
+        return HEADER.pack(b"DSPACK01", len(index)) + index + data
+    duplicate = b'{"kind":"mod","entries":{},"entries":{}}'
+    cases = [
+        raw[:-1], raw[:8], raw[:-1] + bytes([raw[-1] ^ 1]),
+        HEADER.pack(b"DSPACK01", 2**64-1),
+        HEADER.pack(b"DSPACK01", len(duplicate))+duplicate,
+        indexed({"../escape.json": record}),
+        indexed({"payload.exe": record}),
+        indexed({"x.json": record, "X.JSON": record}),
+        indexed({"x.json": [2**63-1, 1, digest]}),
+        indexed({"x.json": [0, 2, digest]}),
+        indexed({"x.json": [0, 1, "0"*64]}),
+        indexed({"x.json": [-1, 1, digest]}),
+        indexed({"x.json": [False, 1, digest]}),
+        indexed({"x.json": [0, 1, digest]}, b"y"),
+    ]
+    for i, payload in enumerate(cases):
+        bad = directory / f"bad-{i}.dsmod"
+        bad.write_bytes(payload)
+        result = subprocess.run([str(exe), "--verify", str(bad)], capture_output=True, text=True)
+        expect(result.returncode == 1, f"malformed pack {i} not cleanly rejected: {result.returncode}")
+    return len(cases)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cxx", default=os.environ.get("CXX", "g++"))
+    parser.add_argument("--sanitize", action="store_true", help="enable UBSan")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="dating-native-") as tmp:
+        tmp = Path(tmp)
+        flags = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
+                 "-I", REPO/"include", "-g", "-O1"]
+        if args.sanitize:
+            flags += ["-fsanitize=undefined", "-fno-sanitize-recover=all"]
+        sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name != "native_inspect.cpp")
+        run(args.cxx, *flags, "-c", *sources, cwd=tmp)
+        objects = sorted(tmp.glob("*.o"))
+        test, discovery, exe = (tmp/name for name in ("native_core_test", "discovery_test", "dating_inspect"))
+        for source, target in [(REPO/"tests/native_core.cpp", test), (REPO/"src/native_inspect.cpp", exe)]:
+            run(args.cxx, *flags, source, *objects, "-lcrypto", "-o", target)
+        run(args.cxx, *flags, REPO/"tests/discovery.cpp", "-o", discovery)
+        run(test)
+        run(discovery)
+        print("Existing C++ discovery test passed", flush=True)
+        manager = Manager(tmp/"reference")
+        reference(manager)
+        ticks = [0, 479, 480, 719, 720, 735, 1079, 1080, 5*1440+480, 6*1440+480, 7*1440+480]
+        seeds = [0, 1, 999]
+        count = compare(exe, manager, ticks, seeds)
+        print(f"{count} reference profile parity snapshots passed", flush=True)
+        # Add a second SCHOOL in a different mod to exercise cross-mod placement,
+        # hash-based selection, capacity and admission constraints.
+        src = tmp/"extended"
+        shutil.copytree(ROOT, src)
+        file = src/"social"/"world.json"
+        doc = json.loads(file.read_text())
+        campus = json.loads((src/"town"/"world.json").read_text())["locations"][1]
+        for name, world, required, excluded in [
+            ("second_school", "harbor", ["STUDENT"], []),
+            ("restricted_school", "harbor", [], ["STUDENT"]),
+            ("other_world_school", "elsewhere", [], []),
+        ]:
+            doc["locations"].append(dict(campus, id="sample.social."+name, world=world,
+                                         capacity=1, required_character_tags=required,
+                                         excluded_character_tags=excluded))
+        file.write_text(json.dumps(doc))
+        alt = Manager(tmp/"extended-cache")
+        for mod in ("town", "people", "social"):
+            alt.install_directory(src/mod)
+        alt.activate({"sample.social": "*"}, START)
+        count = compare(exe, alt, ticks, seeds)
+        print(f"{count} extended cross-mod profile parity snapshots passed", flush=True)
+        rejected = malformed(exe, tmp, manager.active()[0])
+        print(f"{rejected} malformed/corrupt packages rejected", flush=True)
+
+
+if __name__ == "__main__":
+    main()

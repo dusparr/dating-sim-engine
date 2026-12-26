@@ -9,6 +9,13 @@ Development policy: no runners (hosted or self-hosted), Actions workflows, artif
 Security: no executable mod scripts, native plugins, raw filesystem/network access, or engine resource loading from mods. Validate archives and metadata before activation; isolate decoding and enforce budgets. No guarantee against parser vulnerabilities.
 
 
+## Native C++20 foundation
+
+The native core now reads existing compiled packs, resolves dependency constraints, validates world entities, indexes tags and computes deterministic cross-mod schedules. The native inspector is a read-only diagnostic, not the gameplay or activation runtime. See [native migration and local build instructions](docs/native-port.md).
+
+- Run `python -m tools.native_check` to build and test locally (C++20 and OpenSSL development library required).
+- Run `python -m tools.native_check --sanitize` to repeat the checks with undefined-behavior sanitizer.
+
 ## Local prototype
 
 - Run `python -m tools.life_demo` for a complete reference-game date and local package activation.
