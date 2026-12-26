@@ -44,3 +44,37 @@ Native `dating_replay` ran the actual bundled reference gameplay against compile
 Local verification of the Windows path-policy parser and Linux native regression suite: GCC 14.2.0, C++20, strict warnings as errors and UBSan. Ran the complete driver `python -m tools.native_check --sanitize` and the Python unit suite. Results: **97 core assertions** (including 25 new Windows path-policy checks), **102 gameplay assertions** (including new hardlink write rejection and unchanged original data), discovery-cycle test, **110 Python tests**, **52 script parity cases**, **32 paired rejection cases**, **3 pure exports**, **10 gameplay replays / 61 matched snapshots**, **20 bidirectional v2 saves / 3 rejected tampered or unauthorized saves**, **66 schedule/content snapshots**, **14 malformed/corrupt packages**, and POSIX/Python vault interoperability all passed.
 
 Windows 10/11 backend, Unicode native CLI arguments, conditional Windows junction/symlink/hardlink/replacement/malformed-target tests, CMake integration and the local PowerShell runner have been added. The Windows path grammar tests ran on Linux; Windows API calls and Windows-only fixtures were not exercised because this environment has no Windows SDK, MSVC or Windows runtime. CMake and the PowerShell wrapper also remain unexecuted here. Verify on a real Windows system before enabling the native backend for production use. No CI runners, Actions, releases or artifacts were used. The Python desktop is not yet bound to this native vault.
+
+## Native SQLite manager and pack compiler
+
+Native local manager integration is covered by tools/native_manager_check.py,
+invoked by the same complete native_check driver. The test runs real SQLite
+queries across separate CLI processes, checks version and reverse-dependency
+queries, cycle-safe dependency resolution, engine compatibility, conflicts,
+idempotent installs, ambiguous identity denial, corrupt/missing source and
+compiled blobs, transactional activation/refresh rollback, semantic activation
+failures, compiled-profile reuse/regeneration, orphan import, Python cache
+migration, stored schema version, Unicode host paths, and unsafe source
+file rejection. It compares native-created mod packages and the compiled
+reference profile byte-for-byte against Python outputs, and verifies a
+1,001-entry author pack with only two unique payload blobs. Initial and seeded
+native-created gameplay snapshots match Python.
+
+The local environment has the actual SQLite 3.46.1 shared library but lacks the
+SQLite development headers and CMake. For this run, a temporary declaration-only
+header matching the subset of the documented SQLite C interface was provided
+through --sqlite-include, and the actual installed library was linked using
+--sqlite-library. No shim implementation, SQLite binary or development header
+was committed. The normal Windows/Linux build requires the official SQLite
+development package. This validates the real runtime and the C++ calling code
+locally, not compilation against the official SDK or Windows runtime behavior.
+
+Final local run with GCC 14.2.0/C++20, strict warnings as errors and UBSan:
+**105 native manager integration assertions**, **97 core assertions**, **102
+gameplay assertions**, discovery test, **110 Python unit tests**, 52 script
+parity comparisons, 32 paired script rejections, 3 pure exports, 10 gameplay
+replays/61 matching snapshots, 20 bidirectional saves/3 invalid-save
+rejections, 66 scheduling/content snapshots, 14 malformed package rejections
+and Python/POSIX vault interoperability all passed. The local fixture pipeline
+does not run GitHub Actions or contact remote providers. The Windows-specific
+runtime, CMake configuration and PowerShell wrapper remain unexecuted here.

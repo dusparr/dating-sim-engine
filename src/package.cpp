@@ -64,23 +64,26 @@ Pack::Pack(const std::filesystem::path& path){
   entries_.emplace(name,PackEntry{off,len,std::move(hash)});
  }
 }
-void Pack::stream(const PackEntry& e,std::string* result){
+void Pack::stream(const PackEntry& e,const std::function<void(std::string_view)>& sink){
  file_.clear();file_.seekg(static_cast<std::streamoff>(base_+e.offset));if(!file_)throw Error("package seek");
  Digest h;std::array<char,65536> buf{};auto left=e.length;
- if(result)result->reserve(static_cast<std::size_t>(left));
  while(left){auto count=static_cast<std::size_t>(std::min<std::uint64_t>(left,buf.size()));
-  exact(file_,buf.data(),count);h.add(buf.data(),count);if(result)result->append(buf.data(),count);left-=count;
+  exact(file_,buf.data(),count);h.add(buf.data(),count);if(sink)sink(std::string_view(buf.data(),count));left-=count;
  }
  if(h.finish()!=e.digest)throw Error("package SHA256 mismatch");
 }
 std::string Pack::read(std::string_view name,std::uint64_t cap){
  auto it=entries_.find(name);if(it==entries_.end())throw Error("missing package entry");
  if(cap>max_pack_data||it->second.length>cap)throw Error("entry read budget");
- std::string data;stream(it->second,&data);return data;
+ std::string data;data.reserve(static_cast<std::size_t>(it->second.length));stream(it->second,[&](std::string_view chunk){data.append(chunk);});return data;
+}
+void Pack::stream_entry(std::string_view name,const std::function<void(std::string_view)>& sink){
+ auto it=entries_.find(name);if(it==entries_.end())throw Error("missing package entry");
+ stream(it->second,sink);
 }
 void Pack::verify(){
  std::set<PackEntry> seen;std::uint64_t total=0;
- for(auto& [name,e]:entries_)if(seen.insert(e).second){if(e.length>max_pack_data-total)throw Error("verification budget");total+=e.length;stream(e,nullptr);}
+ for(auto& [name,e]:entries_)if(seen.insert(e).second){if(e.length>max_pack_data-total)throw Error("verification budget");total+=e.length;stream(e,{});}
 }
 std::string Pack::fingerprint(){
  file_.clear();file_.seekg(0,std::ios::end);auto end=file_.tellg();

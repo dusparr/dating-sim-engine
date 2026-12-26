@@ -1,11 +1,12 @@
 # Trusted developer-only Windows build and full parity tests.
-# Requires locally installed CMake, MSVC, OpenSSL Crypto and Python.
+# Requires locally installed CMake, MSVC, OpenSSL Crypto, SQLite3 and Python.
 [CmdletBinding()]
 param(
     [string]$BuildDir = "build",
     [ValidateSet("Debug","Release","RelWithDebInfo","MinSizeRel")]
     [string]$Config = "Debug",
     [string]$OpenSSLRoot,
+    [string]$SQLiteRoot,
     [string]$ToolchainFile,
     [string]$TempRoot,
     [string]$Python = "python"
@@ -19,6 +20,7 @@ Push-Location $Repo
 try {
     $Configure = @("-S", ".", "-B", $BuildDir)
     if ($OpenSSLRoot) { $Configure += "-DOPENSSL_ROOT_DIR=$OpenSSLRoot" }
+    if ($SQLiteRoot) { $Configure += "-DSQLite3_ROOT=$SQLiteRoot" }
     if ($ToolchainFile) { $Configure += "-DCMAKE_TOOLCHAIN_FILE=$ToolchainFile" }
     & cmake @Configure
     Assert-Exit "CMake configure"

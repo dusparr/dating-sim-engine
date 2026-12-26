@@ -1,12 +1,12 @@
 # Native C++20 migration
 
-The C++20 engine is now a headless gameplay candidate, running existing packed content without embedding Python. The Python engine remains the reference, mod installation/authoring toolchain and desktop presentation; both gameplay cores use the version-2 deterministic save journal. No mod DLLs, executables, plugins, generic FFI or OS calls are supported.
+The C++20 engine is now a headless gameplay candidate, running existing packed content without embedding Python. The Python engine remains the reference, alternative authoring toolchain and desktop presentation; the native host now also manages local mod libraries and compiles profiles; both gameplay cores use the version-2 deterministic save journal. No mod DLLs, executables, plugins, generic FFI or OS calls are supported.
 
 ## Build and verify locally
 
 Windows 10/11 is the primary deployment target; Linux remains a development/test target. The native Windows vault backend has been implemented, but has not been compiled or run on Windows yet.
 
-Requirements: C++20 compiler, OpenSSL development library (libcrypto), Python 3 for parity fixtures; CMake 3.20+ for the normal build.
+Requirements: C++20 compiler, OpenSSL development library (libcrypto), SQLite3 development library (3.35+), Python 3 for parity fixtures; CMake 3.20+ for the normal build.
 
 ```sh
 cmake -S . -B build
@@ -14,13 +14,13 @@ cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-On Windows, from Developer PowerShell for Visual Studio, with a locally installed compatible OpenSSL development package:
+On Windows, from Developer PowerShell for Visual Studio, with locally installed compatible OpenSSL and SQLite3 development packages:
 
 ```powershell
-.\tools\native_check.ps1 -OpenSSLRoot "C:\path\to\openssl"
+.\tools\native_check.ps1 -OpenSSLRoot "C:\path\to\openssl" -SQLiteRoot "C:\path\to\sqlite"
 ```
 
-If a local vcpkg toolchain and matching OpenSSL package are already installed, pass the toolchain instead:
+If a local vcpkg toolchain and matching OpenSSL and SQLite3 packages are already installed, pass the toolchain instead:
 
 ```powershell
 .\tools\native_check.ps1 -ToolchainFile "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
@@ -32,7 +32,7 @@ The script builds the native core, runs CTest, then runs the full Python/native 
 python -m tools.native_check --build-dir build --config Debug
 ```
 
-Use -TempRoot (script) or --temp-root (Python driver) to choose an existing local NTFS/ReFS directory with no junction/reparse-point ancestors if the default temporary location is redirected. A Windows run must exercise the actual vault file service; directory junction tests are mandatory, while file-symlink creation may be skipped if the OS denies the fixture. Windows inspector, replay and gameplay test CLIs accept Unicode filesystem arguments through wide-character entry points. The native script and replay protocols remain UTF-8 JSON. The script invokes locally installed tools; do not configure a package-manager toolchain that automatically downloads dependencies if offline operation is required.
+Use -TempRoot (script) or --temp-root (Python driver) to choose an existing local NTFS/ReFS directory with no junction/reparse-point ancestors if the default temporary location is redirected. A Windows run must exercise the actual vault file service; directory junction tests are mandatory, while file-symlink creation may be skipped if the OS denies the fixture. Windows manager, inspector, replay and gameplay test CLIs accept Unicode filesystem arguments through wide-character entry points. The native script and replay protocols remain UTF-8 JSON. The script invokes locally installed tools; do not configure a package-manager toolchain that automatically downloads dependencies if offline operation is required.
 
 On Linux the standalone test driver works without CMake and discards all build outputs:
 
@@ -41,7 +41,7 @@ python -m tools.native_check
 python -m tools.native_check --sanitize
 ```
 
-The latter uses GCC/Clang undefined-behavior sanitizer. It builds the core and CLI with strict warnings, executes native tests and creates temporary profile packs using the Python manager. It compares native scheduling and full gameplay command snapshots with Python, checks script arithmetic/control flow and rejection behavior, verifies vault interoperability on POSIX (and Windows when using the CMake build driver), and rejects malformed containers. It does not contact providers, launch runners or upload artifacts.
+The latter uses GCC/Clang undefined-behavior sanitizer. It builds the core and CLI with strict warnings, executes native tests and creates temporary profile packs using the Python manager. It compares native scheduling and full gameplay command snapshots with Python, checks script arithmetic/control flow and rejection behavior, verifies vault interoperability on POSIX (and Windows when using the CMake build driver), and rejects malformed containers. It also exercises the native SQLite mod manager, pack compiler, activation/cache reuse and failure rollback. The direct compiler mode accepts --sqlite-include and --sqlite-library for a locally installed development header/library in a nonstandard location. It does not contact providers, launch runners or upload artifacts.
 
 Inspect a profile compiled by the existing Python toolchain:
 
@@ -85,7 +85,7 @@ The restore command denies saves with vault data; only a trusted host that has s
 | Module | Current responsibility |
 |---|---|
 | `dating/json.hpp` | Strict integer-only JSON, duplicate-key rejection, UTF-8 and surrogate validation, bounded document size/depth/nodes |
-| `dating/package.hpp` | Read-only DSPACK01, checked offsets and names, streamed SHA-256 verification, deduplicated blob checks, no extraction |
+| `dating/package.hpp` | Verified read/stream operations for DSPACK01, checked offsets and names, streamed SHA-256 verification, deduplicated blob checks, no extraction |
 | `dating/content.hpp` | Mod identity/version/constraint parsing, bounded dependency solver, lock checking, mod-relative JSON includes, aggregate profile budgets |
 | `dating/tags.hpp` | Indexed all/any/exclude selectors, source grants and expiration |
 | `dating/world.hpp` | Location/character validation, cross-mod ambient scheduling, namespace resolution, tag/state predicates and integer actions |
@@ -93,9 +93,10 @@ The restore command denies saves with vault data; only a trusted host that has s
 | `dating/runtime.hpp` | Dialogue choice validation, loops and conditional destinations; bounded reactive events with priority, tag cascades, action records, activity interruption, suspension and resumption |
 | `dating/life.hpp` | Typed life schema, declarative effects, directed relationship tags, inventory, session state, travel, appointments, minigames, pure dependency-checked exports, atomic command journal and compatible version-2 save serialization/replay |
 | `dating/vault.hpp` | Opt-in staged data snapshot; on POSIX and Windows a separate trusted-host reader/writer for a fixed JSON file within the approved directory |
+| `dating/manager.hpp` | Trusted local host: SQLite manifest/reverse-dependency index, content-addressed install and refresh, streamed packing and transactional compiled profile activation |
 | `discovery.hpp` | Existing bounded cycle-safe catalog traversal skeleton |
 
-The native loader consumes existing .dsmod and .dspack containers. Python still creates and installs packs, resolves registry sources and presents the desktop. Native and Python can use the existing version-2 journal format for shared-write profiles with matching content, seed, manifest dependencies and full-package fingerprint. Mod authors do not need a new format or C++ compiler. The native loader rejects non-integer JSON numbers and malformed Unicode, sets a cumulative 64 MiB world/life document read budget, and applies a 128-mod profile limit.
+The native loader consumes existing .dsmod and .dspack containers. Both native and Python paths create and install packs. Python still resolves live registry sources and presents the desktop. See [native mod library](native-manager.md) for native commands, migration, limits and trust assumptions. Native and Python can use the existing version-2 journal format for shared-write profiles with matching content, seed, manifest dependencies and full-package fingerprint. Mod authors do not need a new format or C++ compiler. The native loader rejects non-integer JSON numbers and malformed Unicode, sets a cumulative 64 MiB world/life document read budget, and applies a 128-mod profile limit.
 
 ## Script portability
 
@@ -105,7 +106,7 @@ All static source is validated, including functions and unreachable branches. Ru
 
 ## Trust boundaries and remaining limitations
 
-The host, not a mod, chooses the local pack path. SHA-256 validates consistency with the indexed hash; it is not publisher authentication. A compiled lock records original mod hashes, but an independently supplied profile is not proven to originate from those packages just by inspection. Only pass stable files in the engine-managed cache to the reader. The native reader does not yet implement the Python manager's staging, active-pointer hashing, trusted-origin checks or platform file protections for package inputs. It does not decode images/audio.
+The host, not a mod, chooses the local pack path. SHA-256 validates consistency with the indexed hash; it is not publisher authentication. A compiled lock records original mod hashes, but an independently supplied profile is not proven to originate from those packages just by inspection. Only pass stable files in the engine-managed cache to the reader. The native manager now stages and hashes inputs, verifies active profile bytes, rejects static filesystem redirects and commits active metadata transactionally in SQLite. It requires a stable private cache; it does not authenticate remote origins or guarantee protection from unrelated same-account filesystem races. Direct reader APIs still require a trusted stable path. It does not decode images/audio.
 
 The native gameplay candidate validates and executes the shared-write playable Game policy, not the Python standalone strict-owner World or legacy EventRegistry modes. All enabled mods can change validated game state, but cannot mutate arbitrary host state. Unknown and reserved integer namespaces are not writable. Derived relationship tag updates use source grants, and tag cascades and interruptions are bounded. A command stages the entire game state and commits only on success. Native save/restore serializes the version-2 journal as bounded JSON, computes the same canonical content fingerprint using the actual opened package's SHA-256, checks the fingerprint before replay, and validates every command. The host is responsible for writing save bytes to a trusted selected path (no automatic mod-facing file write). This is compatibility/integrity checking, not a cryptographic signature for an untrusted save. Native restores that require vault data need explicit authorization and replay from the saved initial snapshot without disk writes. The production presentation remains unfinished.
 
@@ -115,7 +116,7 @@ The native parser and VM are new implementations, not audited security boundarie
 
 ## Next migration increments
 
-1. Integrate native save bytes with player-facing atomic save-file handling; port the content-addressed installer, pack compiler, SQLite catalog and transactional profile activation. Keep Python authoring/packing usable.
+1. Integrate native save bytes with player-facing atomic save-file handling; extend the implemented local installer/index/packer with named profiles, removal, disk quotas, garbage collection and remote-origin tracking. Keep Python authoring/packing usable.
 2. Implement provider browsing, user-approved downloading, recursive GitHub registry traversal, compatibility checks and the mod-library UI. Nexus and LoversLab integration remain separate from the existing local flow.
 3. Bind the native gameplay core to the production visual-novel presentation layer; expose only bounded capabilities. Port the player-facing vault authorization and flush controls, using the native Windows/POSIX backend after Windows testing and review.
 4. Expand golden traces, adversarial fuzzing, performance profiling and Windows/Linux builds before replacing Python as the default runtime.

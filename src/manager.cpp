@@ -1,0 +1,268 @@
+#include "dating/manager.hpp"
+#include "dating/detail/manager_files.hpp"
+#include <sqlite3.h>
+#include <algorithm>
+#include <set>
+
+namespace dating {
+namespace fs=std::filesystem;
+namespace {
+constexpr std::size_t installed_limit=512, manifest_limit=1024u*1024u, catalog_bytes=16u*1024u*1024u;
+constexpr std::int64_t compiled_limit=1024;
+constexpr int schema_version=1;
+std::string utf8_path(const fs::path& p){auto u=p.u8string();return {u.begin(),u.end()};}
+void require_sql(sqlite3* db,int result){
+ if(result!=SQLITE_OK)throw Error(std::string("manager database: ")+(db?sqlite3_errmsg(db):"cannot allocate connection"));
+}
+struct Database {
+ sqlite3* handle=nullptr;
+ explicit Database(const fs::path& path){
+  // Never open a mod-specified database. Validate SQLite's conventional
+  // sidecars before use; the entire manager root is a trusted private directory.
+  (void)detail::regular_exists(path);
+  for(auto extension:{"-journal","-wal","-shm"}){
+   auto side=path;side+=extension;(void)detail::regular_exists(side);
+  }
+  if(sqlite3_libversion_number()<3035000)throw Error("SQLite 3.35 or newer required");
+  int rc=sqlite3_open_v2(utf8_path(path).c_str(),&handle,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE|SQLITE_OPEN_NOFOLLOW,nullptr);
+  try{
+   require_sql(handle,rc);
+   require_sql(handle,sqlite3_busy_timeout(handle,5000));
+   require_sql(handle,sqlite3_db_config(handle,SQLITE_DBCONFIG_DEFENSIVE,1,nullptr));
+   require_sql(handle,sqlite3_db_config(handle,SQLITE_DBCONFIG_TRUSTED_SCHEMA,0,nullptr));
+   require_sql(handle,sqlite3_db_config(handle,SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION,0,nullptr));
+   sqlite3_limit(handle,SQLITE_LIMIT_LENGTH,2*1024*1024);
+   exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;");
+  }catch(...){if(handle)sqlite3_close(handle);handle=nullptr;throw;}
+ }
+ ~Database(){if(handle)sqlite3_close(handle);}
+ Database(const Database&)=delete;Database& operator=(const Database&)=delete;
+ void exec(const char* sql){require_sql(handle,sqlite3_exec(handle,sql,nullptr,nullptr,nullptr));}
+};
+struct Statement {
+ sqlite3* db;sqlite3_stmt* stmt=nullptr;
+ Statement(Database& d,const char* sql):db(d.handle){require_sql(db,sqlite3_prepare_v2(db,sql,-1,&stmt,nullptr));}
+ ~Statement(){if(stmt)sqlite3_finalize(stmt);}
+ Statement(const Statement&)=delete;Statement& operator=(const Statement&)=delete;
+ void text(int pos,std::string_view value){
+  if(value.size()>manifest_limit)throw Error("database text budget");
+  require_sql(db,sqlite3_bind_text(stmt,pos,value.data(),static_cast<int>(value.size()),SQLITE_TRANSIENT));
+ }
+ void integer(int pos,std::int64_t value){require_sql(db,sqlite3_bind_int64(stmt,pos,value));}
+ bool row(){
+  auto rc=sqlite3_step(stmt);if(rc==SQLITE_ROW)return true;if(rc==SQLITE_DONE)return false;
+  require_sql(db,rc);throw Error("database step");
+ }
+ void done(){if(row())throw Error("unexpected database row");}
+ std::string text(int col)const{
+  if(sqlite3_column_type(stmt,col)!=SQLITE_TEXT)throw Error("database text type");
+  auto* p=sqlite3_column_text(stmt,col);auto n=sqlite3_column_bytes(stmt,col);
+  if(!p||n<0||static_cast<std::size_t>(n)>manifest_limit)throw Error("database text budget");
+  return {reinterpret_cast<const char*>(p),static_cast<std::size_t>(n)};
+ }
+ std::int64_t integer(int col)const{
+  if(sqlite3_column_type(stmt,col)!=SQLITE_INTEGER)throw Error("database integer type");
+  return sqlite3_column_int64(stmt,col);
+ }
+};
+struct Transaction {
+ Database& db;bool committed=false;
+ explicit Transaction(Database& d):db(d){db.exec("BEGIN IMMEDIATE");}
+ ~Transaction(){if(!committed)try{db.exec("ROLLBACK");}catch(...){}}
+ void commit(){db.exec("COMMIT");committed=true;}
+};
+std::int64_t scalar(Database& db,const char* sql){Statement s(db,sql);if(!s.row())throw Error("missing database scalar");auto n=s.integer(0);if(s.row())throw Error("duplicate database scalar");return n;}
+void init_schema(Database& db){
+ Transaction transaction(db);auto version=scalar(db,"PRAGMA user_version");
+ if(version==0){
+  if(scalar(db,"SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")!=0)throw Error("unrecognized manager database");
+  db.exec(
+   "CREATE TABLE packages(digest TEXT PRIMARY KEY NOT NULL,id TEXT NOT NULL,version TEXT NOT NULL,manifest TEXT NOT NULL,UNIQUE(id,version));"
+   "CREATE TABLE dependencies(digest TEXT NOT NULL REFERENCES packages(digest) ON DELETE CASCADE,target TEXT NOT NULL,constraint_text TEXT NOT NULL,PRIMARY KEY(digest,target,constraint_text));"
+   "CREATE INDEX dependencies_target ON dependencies(target,digest);"
+   "CREATE TABLE compiled(lock_digest TEXT PRIMARY KEY NOT NULL,profile_digest TEXT NOT NULL);"
+   "CREATE TABLE active(slot INTEGER PRIMARY KEY CHECK(slot=1),digest TEXT NOT NULL,start TEXT NOT NULL,seed INTEGER NOT NULL);"
+   "PRAGMA user_version=1;"
+  );
+ }else if(version!=schema_version)throw Error("unsupported manager database schema");
+ transaction.commit();
+}
+InstalledMod read_package(const fs::path& path){
+ detail::require_regular(path);Pack pack(path);
+ if(pack.kind()!="mod")throw Error("install requires mod package");
+ auto digest=pack.fingerprint();pack.verify();auto manifest=parse_manifest(parse_json(pack.read("manifest.json",manifest_limit)));
+ return {std::move(manifest),std::move(digest)};
+}
+std::vector<InstalledMod> rows(Statement& s){
+ std::vector<InstalledMod> out;std::size_t bytes=0;
+ while(s.row()){
+  if(out.size()>=installed_limit)throw Error("installed catalog count");
+  auto digest=s.text(0),id=s.text(1),version=s.text(2),body=s.text(3);
+  if(!valid_digest(digest)||body.size()>catalog_bytes-bytes)throw Error("installed catalog budget");
+  bytes+=body.size();auto m=parse_manifest(parse_json(body));
+  if(m.id!=id||m.version!=version)throw Error("installed catalog identity");
+  out.push_back({std::move(m),std::move(digest)});
+ }
+ std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){
+  if(a.manifest.id!=b.manifest.id)return a.manifest.id<b.manifest.id;
+  return Version(a.manifest.version)>Version(b.manifest.version);
+ });
+ return out;
+}
+void insert(Database& db,const InstalledMod& mod){
+ // Reject an ambiguous mod identity instead of silently overwriting its origin.
+ auto body=dump_json_ascii(mod.manifest.source);
+ {
+  Statement get(db,"SELECT digest,manifest FROM packages WHERE id=?1 AND version=?2");
+  get.text(1,mod.manifest.id);get.text(2,mod.manifest.version);
+  if(get.row()){
+   if(get.text(0)!=mod.digest||parse_json(get.text(1))!=mod.manifest.source)throw Error("ambiguous installed mod version");
+   return;
+  }
+ }
+ if(scalar(db,"SELECT count(*) FROM packages")>=static_cast<std::int64_t>(installed_limit))throw Error("installed catalog count");
+ auto used=scalar(db,"SELECT coalesce(sum(length(manifest)),0) FROM packages");
+ if(used<0||static_cast<std::uint64_t>(used)>catalog_bytes||body.size()>catalog_bytes-static_cast<std::uint64_t>(used))
+  throw Error("installed catalog bytes");
+ Statement add(db,"INSERT INTO packages(digest,id,version,manifest) VALUES(?1,?2,?3,?4)");
+ add.text(1,mod.digest);add.text(2,mod.manifest.id);add.text(3,mod.manifest.version);add.text(4,body);add.done();
+ for(auto& dep:mod.manifest.dependencies){
+  Statement edge(db,"INSERT OR IGNORE INTO dependencies(digest,target,constraint_text) VALUES(?1,?2,?3)");
+  edge.text(1,mod.digest);edge.text(2,dep.id);edge.text(3,dep.constraint);edge.done();
+ }
+}
+Json lock_doc(const std::vector<InstalledMod>& mods){
+ Json::Array selected;for(auto& mod:mods)selected.push_back(mod.summary());
+ return Json(Json::Object{{"packages",Json(std::move(selected))},{"schema_version",Json(std::int64_t(1))}});
+}
+bool is_prefix_directory(const fs::path& ancestor,fs::path child){
+ for(;;){
+  if(fs::equivalent(ancestor,child))return true;
+  auto parent=child.parent_path();if(parent==child||parent.empty())return false;child=std::move(parent);
+ }
+}
+}
+struct ModManager::Impl {
+ fs::path root,cache,profiles;
+ std::unique_ptr<Database> db;
+ explicit Impl(const fs::path& dir):root(detail::absolute_checked(dir)),cache(root/"packages"),profiles(root/"compiled"){
+  if(root==root.root_path())throw Error("manager requires dedicated directory");
+  detail::ensure_directory(root);detail::ensure_directory(cache);detail::ensure_directory(profiles);
+  db=std::make_unique<Database>(root/"manager.sqlite");init_schema(*db);
+ }
+ void check_paths()const{
+  detail::require_directory(root);detail::require_directory(cache);detail::require_directory(profiles);
+  detail::require_regular(root/"manager.sqlite");
+ }
+ std::vector<InstalledMod> all()const{
+  check_paths();Statement s(*db,"SELECT digest,id,version,manifest FROM packages LIMIT 513");return rows(s);
+ }
+ std::vector<InstalledMod> select(const Roots& roots)const{
+  auto items=all();std::vector<Manifest> manifests;std::map<std::pair<std::string,std::string>,std::string> hashes;
+  for(auto& item:items){
+   if(!hashes.emplace(std::pair{item.manifest.id,item.manifest.version},item.digest).second)throw Error("ambiguous installed identity");
+   manifests.push_back(item.manifest);
+  }
+  auto selected=resolve_dependencies(manifests,roots);std::vector<InstalledMod> out;
+  for(auto& [id,manifest]:selected)out.push_back({manifest,hashes.at({id,manifest.version})});
+  return out;
+ }
+ InstalledMod accept(const fs::path& staged){
+  auto mod=read_package(staged);
+  check_paths();Transaction t(*db);insert(*db,mod);
+  detail::publish_blob(staged,cache/(mod.digest+".dsmod"),mod.digest);t.commit();return mod;
+ }
+ ActiveProfile active_row()const{
+  check_paths();Statement s(*db,"SELECT digest,start,seed FROM active WHERE slot=1");
+  if(!s.row())throw Error("no active profile");
+  ActiveProfile out{s.text(0),s.text(1),s.integer(2)};
+  if(!valid_digest(out.digest)||out.start.empty()||out.start.size()>128||s.row())throw Error("active profile metadata");
+  return out;
+ }
+ fs::path profile_path(std::string_view digest)const{
+  if(!valid_digest(digest))throw Error("invalid profile digest");
+  return profiles/(std::string(digest)+".dspack");
+ }
+};
+Json InstalledMod::summary()const{return Json(Json::Object{{"id",Json(manifest.id)},{"version",Json(manifest.version)},{"sha256",Json(digest)}});}
+Json ActiveProfile::summary()const{return Json(Json::Object{{"sha256",Json(digest)},{"start",Json(start)},{"seed",Json(seed)}});}
+Json installed_summaries(const std::vector<InstalledMod>& mods){Json::Array result;for(auto& m:mods)result.push_back(m.summary());return Json(std::move(result));}
+ModManager::ModManager(const fs::path& root):impl_(std::make_unique<Impl>(root)){}
+ModManager::~ModManager()=default;
+InstalledMod ModManager::install(const fs::path& path){
+ impl_->check_paths();detail::Stage stage(impl_->cache);auto staged=stage.path()/"input.dsmod";
+ detail::copy_file_bounded(path,staged);return impl_->accept(staged);
+}
+InstalledMod ModManager::install_directory(const fs::path& path){
+ impl_->check_paths();auto source=detail::absolute_checked(path);detail::require_directory(source);
+ if(is_prefix_directory(source,impl_->root)||is_prefix_directory(impl_->root,source))throw Error("source directory overlaps manager root");
+ detail::Stage stage(impl_->cache);auto staged=stage.path()/"input.dsmod";detail::build_mod(source,staged);return impl_->accept(staged);
+}
+std::vector<InstalledMod> ModManager::refresh(){
+ auto& p=*impl_;p.check_paths();Transaction t(*p.db);std::vector<InstalledMod> mods;std::size_t visited=0,bytes=0;
+ for(auto& entry:fs::directory_iterator(p.cache)){
+  if(++visited>installed_limit*2)throw Error("cache entry budget");
+  auto path=entry.path();if(path.extension()!=".dsmod")continue;
+  if(mods.size()>=installed_limit)throw Error("installed catalog count");
+  auto stem=utf8_path(path.stem());if(!valid_digest(stem))throw Error("invalid cache filename");
+  auto mod=read_package(path);if(mod.digest!=stem)throw Error("cache digest mismatch");
+  auto length=dump_json_ascii(mod.manifest.source).size();if(length>catalog_bytes-bytes)throw Error("cache catalog byte budget");bytes+=length;
+  mods.push_back(std::move(mod));
+ }
+ p.db->exec("DELETE FROM dependencies; DELETE FROM packages;");
+ for(auto& mod:mods)insert(*p.db,mod);
+ auto out=p.all();t.commit();return out;
+}
+std::vector<InstalledMod> ModManager::installed()const{return impl_->all();}
+std::vector<InstalledMod> ModManager::versions(std::string_view id)const{
+ if(!valid_mod_id(id))throw Error("invalid mod id");
+ impl_->check_paths();Statement s(*impl_->db,"SELECT digest,id,version,manifest FROM packages WHERE id=?1 LIMIT 513");s.text(1,id);return rows(s);
+}
+std::vector<InstalledMod> ModManager::dependents(std::string_view id)const{
+ if(!valid_mod_id(id))throw Error("invalid mod id");
+ impl_->check_paths();Statement s(*impl_->db,"SELECT DISTINCT p.digest,p.id,p.version,p.manifest FROM dependencies d JOIN packages p ON p.digest=d.digest WHERE d.target=?1 LIMIT 513");s.text(1,id);return rows(s);
+}
+std::vector<InstalledMod> ModManager::plan(const Roots& roots)const{return impl_->select(roots);}
+ActiveProfile ModManager::activate(const Roots& roots,std::string_view start,std::int64_t seed){
+ auto& p=*impl_;p.check_paths();Transaction t(*p.db);auto selected=p.select(roots);auto lock=lock_doc(selected);
+ // Index metadata is not authority: validate selected source bytes, even when
+ // a compiled profile already exists. No path ever comes from a mod manifest.
+ for(auto& mod:selected){
+  auto path=p.cache/(mod.digest+".dsmod");detail::require_regular(path);
+  Pack pack(path);
+  if(pack.kind()!="mod"||pack.fingerprint()!=mod.digest||
+     parse_manifest(parse_json(pack.read("manifest.json",manifest_limit))).source!=mod.manifest.source)throw Error("selected cache identity");
+ }
+ auto key=sha256("container-v1:"+dump_json_ascii(lock));std::string digest;
+ {
+  Statement s(*p.db,"SELECT profile_digest FROM compiled WHERE lock_digest=?1");s.text(1,key);
+  if(s.row()){digest=s.text(0);if(!valid_digest(digest))throw Error("compiled index digest");}
+ }
+ if(!digest.empty()&&detail::regular_exists(p.profile_path(digest))){
+  Pack pack(p.profile_path(digest));
+  if(pack.fingerprint()!=digest||parse_json(pack.read("profile.json",manifest_limit)).at("lock")!=lock)throw Error("compiled cache integrity");
+  (void)LifeGame::from_pack(pack,start,seed);
+ }else{
+  detail::Stage stage(p.profiles);auto staged=stage.path()/"profile.dspack";detail::build_profile(p.cache,lock,staged);
+  std::string actual;
+  {Pack pack(staged);actual=pack.fingerprint();(void)LifeGame::from_pack(pack,start,seed);}
+  if(!digest.empty()&&digest!=actual)throw Error("compiled profile is not reproducible");
+  if(digest.empty()&&scalar(*p.db,"SELECT count(*) FROM compiled")>=compiled_limit)throw Error("compiled profile index budget");
+  digest=actual;detail::publish_blob(staged,p.profile_path(digest),digest);
+  Statement put(*p.db,"INSERT OR REPLACE INTO compiled(lock_digest,profile_digest) VALUES(?1,?2)");put.text(1,key);put.text(2,digest);put.done();
+ }
+ Statement active(*p.db,"INSERT OR REPLACE INTO active(slot,digest,start,seed) VALUES(1,?1,?2,?3)");
+ active.text(1,digest);active.text(2,start);active.integer(3,seed);active.done();t.commit();
+ return {digest,std::string(start),seed};
+}
+ActiveProfile ModManager::active()const{
+ auto info=impl_->active_row();auto path=impl_->profile_path(info.digest);
+ if(detail::fingerprint_file(path)!=info.digest)throw Error("active profile digest mismatch");
+ return info;
+}
+LifeGame ModManager::load()const{
+ auto info=impl_->active_row();auto path=impl_->profile_path(info.digest);detail::require_regular(path);
+ Pack pack(path);if(pack.fingerprint()!=info.digest)throw Error("active profile digest mismatch");
+ return LifeGame::from_pack(pack,info.start,info.seed);
+}
+}

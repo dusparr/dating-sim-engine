@@ -11,10 +11,10 @@ Security: no executable mod scripts, native plugins, raw filesystem/network acce
 
 ## Native C++20 gameplay candidate
 
-The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. A Windows handle-relative vault backend is implemented; Windows compilation and runtime security checks still need to be executed. The headless replay executable is not yet a player-facing mod manager or GUI. See [native migration and local build instructions](docs/native-port.md).
+The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. A Windows handle-relative vault backend is implemented; Windows compilation and runtime security checks still need to be executed. The native local mod manager now supports SQLite indexing, mod installation, streamed author-directory packing, profile compilation/reuse and transactional activation. See [native mod library](docs/native-manager.md). No native graphical mod library or integrated remote download service yet. See [native migration and local build instructions](docs/native-port.md).
 
-- Windows 10/11 is the primary target for new native host features. On Windows, run `.\tools\native_check.ps1` from Developer PowerShell with CMake, MSVC, OpenSSL Crypto and Python installed. See the build guide for dependencies and options.
-- On Linux, run `python -m tools.native_check` to build and test locally (C++20 and OpenSSL development library required).
+- Windows 10/11 is the primary target for new native host features. On Windows, run `.\tools\native_check.ps1` from Developer PowerShell with CMake, MSVC, OpenSSL Crypto, SQLite3 and Python installed. See the build guide for dependencies and options.
+- On Linux, run `python -m tools.native_check` to build and test locally (C++20, SQLite3 and OpenSSL development libraries required).
 - Run `python -m tools.native_check --sanitize` on Linux to repeat the checks with undefined-behavior sanitizer.
 
 ## Local prototype

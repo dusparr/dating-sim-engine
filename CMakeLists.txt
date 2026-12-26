@@ -7,6 +7,7 @@ endif()
 
 enable_testing()
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+find_package(SQLite3 3.35 REQUIRED)
 add_library(dating_core STATIC src/json.cpp src/tags.cpp src/package.cpp src/content.cpp src/world.cpp
     src/script_value.cpp src/script.cpp src/runtime.cpp src/life_content.cpp src/life.cpp src/vault.cpp src/vault_windows.cpp src/life_save.cpp)
 target_compile_features(dating_core PUBLIC cxx_std_20)
@@ -16,6 +17,14 @@ if(WIN32)
   target_compile_definitions(dating_core PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
   target_link_libraries(dating_core PRIVATE ntdll)
 endif()
+
+add_library(dating_management STATIC src/manager.cpp src/manager_files.cpp)
+target_link_libraries(dating_management PUBLIC dating_core PRIVATE SQLite::SQLite3)
+if(WIN32)
+  target_compile_definitions(dating_management PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+add_executable(dating_manager src/native_manager.cpp)
+target_link_libraries(dating_manager PRIVATE dating_management)
 
 add_executable(dating_inspect src/native_inspect.cpp)
 target_link_libraries(dating_inspect PRIVATE dating_core)
@@ -41,7 +50,7 @@ target_link_libraries(native_script_driver PRIVATE dating_core)
 
 # MinGW needs the Unicode CRT entry point for the filesystem-facing CLIs.
 if(MINGW)
-  foreach(target dating_inspect dating_replay native_game_test)
+  foreach(target dating_inspect dating_replay native_game_test dating_manager)
     target_link_options(${target} PRIVATE -municode)
   endforeach()
 endif()
