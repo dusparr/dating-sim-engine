@@ -58,7 +58,7 @@ def script_parity(exe):
     for i, source in enumerate(cases):
         expected = run_script(source, state, can_write=lambda k:k.startswith("mine."), tags=tags, context=context)
         out = subprocess.run([str(exe)], input=json.dumps({"source": source, "state": state, "context": context}),
-                             text=True, capture_output=True, check=True)
+                             encoding="utf-8", capture_output=True, check=True)
         compare(json.loads(out.stdout), expected, f"script parity {i}")
     invalid = [
         "import os", "open('x')", "eval('x')", "exec('pass')", "__import__('os')",
@@ -80,7 +80,7 @@ def script_parity(exe):
         else:
             raise AssertionError(f"Python accepted invalid script {i}")
         out = subprocess.run([str(exe)], input=json.dumps({"source": source, "state": state}),
-                             text=True, capture_output=True)
+                             encoding="utf-8", capture_output=True)
         compare(out.returncode, 1, f"native rejection {i}")
     pure = [
         ("def exported(n):\n    return n * 3", [4]),
@@ -93,7 +93,7 @@ def script_parity(exe):
         # Python tuples and the native list both serialize to JSON arrays.
         expected = json.loads(json.dumps(expected))
         out = subprocess.run([str(exe)], input=json.dumps({"source": source, "pure_args": args}),
-                             text=True, capture_output=True, check=True)
+                             encoding="utf-8", capture_output=True, check=True)
         compare(json.loads(out.stdout), expected, "pure export")
     print(f"{len(cases)} script parity cases, {len(invalid)} paired rejection cases, {len(pure)} pure exports passed", flush=True)
 
@@ -154,7 +154,7 @@ def game_parity(exe, profile, tmp):
     src = tmp/"native-reactive"
     shutil.copytree(ROOT, src)
     people = src/"people"/"world.json"
-    data = json.loads(people.read_text())
+    data = json.loads(people.read_text(encoding="utf-8"))
     bea = next(c for c in data["characters"] if c["id"]==P+"bea")
     bea["tags"].append("ANGRY")
     bea["schedule"][0]["selector"] = {"all_tags":["SCHOOL"]}
@@ -165,7 +165,7 @@ def game_parity(exe, profile, tmp):
         "effects":[
             {"op":"action","actor":"$nearby","target":"$player","capability":"slap"},
             {"op":"interrupt","actor":"$nearby","target":"$player","activity":"$activity","kind":"argument","policy":"suspend"}]})
-    people.write_text(json.dumps(data))
+    people.write_text(json.dumps(data), encoding="utf-8")
     manager = Manager(tmp/"native-reactive-cache")
     for mod in ("people","town","social"):
         manager.install_directory(src/mod)
@@ -184,7 +184,7 @@ def game_parity(exe, profile, tmp):
             g.command(command["op"], **{k:v for k,v in command.items() if k!="op"})
             expected.append(snapshot(g))
         r = subprocess.run([str(exe),str(p),START,str(seed)], input=json.dumps(commands),
-                           text=True,capture_output=True)
+                           encoding="utf-8",capture_output=True)
         if r.returncode:
             raise AssertionError(f"native replay {i} rejected: {r.stderr}")
         actual = [json.loads(line) for line in r.stdout.splitlines()]
@@ -196,13 +196,13 @@ def game_parity(exe, profile, tmp):
         # canonical content hash and actual package fingerprint.
         file = tmp/f"native-save-{i}.json"
         save(g,file)
-        raw = file.read_text()
-        native = subprocess.run([str(exe),str(p),"--restore"],input=raw,text=True,capture_output=True,check=True)
+        raw = file.read_text(encoding="utf-8")
+        native = subprocess.run([str(exe),str(p),"--restore"],input=raw,encoding="utf-8",capture_output=True,check=True)
         compare(json.loads(native.stdout),expected[-1],f"Python save -> native {i}")
         native = subprocess.run([str(exe),str(p),START,str(seed),"--save"], input=json.dumps(commands),
-                                text=True,capture_output=True,check=True)
+                                encoding="utf-8",capture_output=True,check=True)
         compare(json.loads(native.stdout),json.loads(raw),f"native/Python save document {i}")
-        file.write_text(native.stdout)
+        file.write_text(native.stdout, encoding="utf-8")
         restored = restore(file,lambda start,seed:game_from_pack(p,start,seed))
         compare(snapshot(restored), expected[-1], f"native save -> Python {i}")
         save_count += 2
@@ -212,7 +212,7 @@ def game_parity(exe, profile, tmp):
             invalid = [tampered, dict(json.loads(raw),journal=[{"op":"__dict__","args":{}}]),
                        dict(json.loads(raw),vault_initial={})]
             for bad in invalid:
-                result = subprocess.run([str(exe),str(p),"--restore"],input=json.dumps(bad),text=True,capture_output=True)
+                result = subprocess.run([str(exe),str(p),"--restore"],input=json.dumps(bad),encoding="utf-8",capture_output=True)
                 compare(result.returncode,1,"invalid save rejection")
     print(f"{len(scenarios)} full gameplay replays; {total} complete state/trace snapshots matched Python", flush=True)
     print(f"{save_count} bidirectional v2 save restores and 3 tampered/unauthorized save rejections passed", flush=True)

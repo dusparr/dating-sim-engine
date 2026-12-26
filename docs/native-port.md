@@ -4,6 +4,8 @@ The C++20 engine is now a headless gameplay candidate, running existing packed c
 
 ## Build and verify locally
 
+Windows 10/11 is the primary deployment target; Linux remains a development/test target. The native Windows vault backend has been implemented, but has not been compiled or run on Windows yet.
+
 Requirements: C++20 compiler, OpenSSL development library (libcrypto), Python 3 for parity fixtures; CMake 3.20+ for the normal build.
 
 ```sh
@@ -12,6 +14,26 @@ cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
+On Windows, from Developer PowerShell for Visual Studio, with a locally installed compatible OpenSSL development package:
+
+```powershell
+.\tools\native_check.ps1 -OpenSSLRoot "C:\path\to\openssl"
+```
+
+If a local vcpkg toolchain and matching OpenSSL package are already installed, pass the toolchain instead:
+
+```powershell
+.\tools\native_check.ps1 -ToolchainFile "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
+```
+
+The script builds the native core, runs CTest, then runs the full Python/native fixture pipeline against the built executables. To reuse an existing CMake build:
+
+```powershell
+python -m tools.native_check --build-dir build --config Debug
+```
+
+Use -TempRoot (script) or --temp-root (Python driver) to choose an existing local NTFS/ReFS directory with no junction/reparse-point ancestors if the default temporary location is redirected. A Windows run must exercise the actual vault file service; directory junction tests are mandatory, while file-symlink creation may be skipped if the OS denies the fixture. Windows inspector, replay and gameplay test CLIs accept Unicode filesystem arguments through wide-character entry points. The native script and replay protocols remain UTF-8 JSON. The script invokes locally installed tools; do not configure a package-manager toolchain that automatically downloads dependencies if offline operation is required.
+
 On Linux the standalone test driver works without CMake and discards all build outputs:
 
 ```sh
@@ -19,7 +41,7 @@ python -m tools.native_check
 python -m tools.native_check --sanitize
 ```
 
-The latter uses GCC/Clang undefined-behavior sanitizer. It builds the core and CLI with strict warnings, executes native tests and creates temporary profile packs using the Python manager. It compares native scheduling and full gameplay command snapshots with Python, checks script arithmetic/control flow and rejection behavior, verifies vault interoperability on POSIX, and rejects malformed containers. It does not contact providers, launch runners or upload artifacts.
+The latter uses GCC/Clang undefined-behavior sanitizer. It builds the core and CLI with strict warnings, executes native tests and creates temporary profile packs using the Python manager. It compares native scheduling and full gameplay command snapshots with Python, checks script arithmetic/control flow and rejection behavior, verifies vault interoperability on POSIX (and Windows when using the CMake build driver), and rejects malformed containers. It does not contact providers, launch runners or upload artifacts.
 
 Inspect a profile compiled by the existing Python toolchain:
 
@@ -70,7 +92,7 @@ The restore command denies saves with vault data; only a trusted host that has s
 | `dating/script.hpp` | Native lexer/parser/validator and immutable bounded scalar/flat collections, functions, loops, fuel, pure exports, explicit host capabilities |
 | `dating/runtime.hpp` | Dialogue choice validation, loops and conditional destinations; bounded reactive events with priority, tag cascades, action records, activity interruption, suspension and resumption |
 | `dating/life.hpp` | Typed life schema, declarative effects, directed relationship tags, inventory, session state, travel, appointments, minigames, pure dependency-checked exports, atomic command journal and compatible version-2 save serialization/replay |
-| `dating/vault.hpp` | Opt-in staged data snapshot; on POSIX a separate trusted-host reader/writer for a fixed JSON file within the approved directory |
+| `dating/vault.hpp` | Opt-in staged data snapshot; on POSIX and Windows a separate trusted-host reader/writer for a fixed JSON file within the approved directory |
 | `discovery.hpp` | Existing bounded cycle-safe catalog traversal skeleton |
 
 The native loader consumes existing .dsmod and .dspack containers. Python still creates and installs packs, resolves registry sources and presents the desktop. Native and Python can use the existing version-2 journal format for shared-write profiles with matching content, seed, manifest dependencies and full-package fingerprint. Mod authors do not need a new format or C++ compiler. The native loader rejects non-integer JSON numbers and malformed Unicode, sets a cumulative 64 MiB world/life document read budget, and applies a 128-mod profile limit.
@@ -87,7 +109,7 @@ The host, not a mod, chooses the local pack path. SHA-256 validates consistency 
 
 The native gameplay candidate validates and executes the shared-write playable Game policy, not the Python standalone strict-owner World or legacy EventRegistry modes. All enabled mods can change validated game state, but cannot mutate arbitrary host state. Unknown and reserved integer namespaces are not writable. Derived relationship tag updates use source grants, and tag cascades and interruptions are bounded. A command stages the entire game state and commits only on success. Native save/restore serializes the version-2 journal as bounded JSON, computes the same canonical content fingerprint using the actual opened package's SHA-256, checks the fingerprint before replay, and validates every command. The host is responsible for writing save bytes to a trusted selected path (no automatic mod-facing file write). This is compatibility/integrity checking, not a cryptographic signature for an untrusted save. Native restores that require vault data need explicit authorization and replay from the saved initial snapshot without disk writes. The production presentation remains unfinished.
 
-The native vault accepts an explicitly approved initial snapshot through a trusted host method before the first command. The script VM cannot authorize itself, access any path or flush a file. Successful commands stage shared data; a separate trusted host must explicitly flush via DataVault::write with its expected previous snapshot. The POSIX file service pins the approved directory and checks its identity, denies symlink/hardlink/special-file targets, uses bounded JSON and atomic replacement, and detects stale expected snapshots. Windows file I/O fails closed; the Python desktop currently owns the player-facing folder picker and flush UI. This is not a cross-process locking protocol or proof against local filesystem races. Keep a dedicated mod-data folder.
+The native vault accepts an explicitly approved initial snapshot through a trusted host method before the first command. The script VM cannot authorize itself, access any path or flush a file. Successful commands stage shared data; a separate trusted host must explicitly flush via DataVault::write with its expected previous snapshot. The POSIX file service pins the approved directory and checks its identity, denies symlink/hardlink/special-file targets, uses bounded JSON and atomic replacement, and detects stale expected snapshots. The Windows backend accepts a dedicated existing absolute folder on a local NTFS/ReFS drive only. It rejects UNC, device, drive-relative, traversal, alternate-stream and ambiguous paths, substituted folder roots and reparse-point ancestors (including junctions), then opens each directory component using a pinned parent handle without following reparse points. It checks volume and 128-bit file identities, denies special and hard-linked data files, limits reads, and writes a flushed random staging file with handle-relative replacement. Unsupported or inaccessible paths fail closed. See the Microsoft API references for [NtCreateFile](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-ntcreatefile), [FILE_ID_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info) and [FILE_RENAME_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info). The Python desktop currently owns the folder picker and flush UI; it does not yet use this native backend. These checks are not a cross-process locking protocol, comprehensive power-loss durability guarantee or proof against local filesystem races. Keep a dedicated mod-data folder. Windows-native compilation and runtime verification are pending.
 
 The native parser and VM are new implementations, not audited security boundaries. Sanitizer tests, deterministic mutation smoke tests and parity cases are evidence, not comprehensive proof of memory safety or exact compatibility. Production needs process isolation, resource/time limits, fuzzing, reviewed parsers and asset-decoder limits before treating untrusted downloaded content as safe.
 
@@ -95,7 +117,7 @@ The native parser and VM are new implementations, not audited security boundarie
 
 1. Integrate native save bytes with player-facing atomic save-file handling; port the content-addressed installer, pack compiler, SQLite catalog and transactional profile activation. Keep Python authoring/packing usable.
 2. Implement provider browsing, user-approved downloading, recursive GitHub registry traversal, compatibility checks and the mod-library UI. Nexus and LoversLab integration remain separate from the existing local flow.
-3. Bind the native gameplay core to the production visual-novel presentation layer; expose only bounded capabilities. Port the player-facing vault authorization and flush controls, including a reviewed Windows backend.
+3. Bind the native gameplay core to the production visual-novel presentation layer; expose only bounded capabilities. Port the player-facing vault authorization and flush controls, using the native Windows/POSIX backend after Windows testing and review.
 4. Expand golden traces, adversarial fuzzing, performance profiling and Windows/Linux builds before replacing Python as the default runtime.
 
 No runners, Actions workflows, binary releases or uploaded artifacts are added by this migration.

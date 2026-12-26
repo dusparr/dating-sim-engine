@@ -1,6 +1,18 @@
 #include "dating/life.hpp"
+#include "dating/detail/cli.hpp"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
+#include <array>
+#include <cstring>
+#endif
 #include <iostream>
 #include <fstream>
+#include <algorithm>
+#include <cstddef>
 #include <random>
 using namespace dating;
 using namespace dating::script;
@@ -104,6 +116,72 @@ void reactions(){
  check(fail.state.empty()&&fail.active.contains("talk")&&fail.suspended.empty()&&!fail.data.tags.matches("mine.player",{{"SURPRISED"},{},{},false}));
 }
 
+
+#ifdef _WIN32
+// Windows-native adversarial fixture: a directory junction can be created
+// without Developer Mode or the file-symlink privilege on ordinary NTFS.
+class TestJunction{
+ std::filesystem::path path_;
+public:
+ TestJunction(const std::filesystem::path& link,const std::filesystem::path& target):path_(link){
+  auto print=target.wstring(),substitute=L"\\??\\"+print;
+  struct Buffer{
+   DWORD tag;
+   WORD length,reserved,substitute_offset,substitute_length,print_offset,print_length;
+   std::array<wchar_t,4096> names;
+  } buffer{};
+  static_assert(offsetof(Buffer,names)==16);
+  auto bytes=(substitute.size()+1+print.size()+1)*sizeof(wchar_t);
+  if(bytes>sizeof(buffer.names))throw Error("test junction path budget");
+  buffer.tag=IO_REPARSE_TAG_MOUNT_POINT;buffer.length=static_cast<WORD>(8+bytes);
+  buffer.substitute_length=static_cast<WORD>(substitute.size()*sizeof(wchar_t));
+  buffer.print_offset=static_cast<WORD>((substitute.size()+1)*sizeof(wchar_t));
+  buffer.print_length=static_cast<WORD>(print.size()*sizeof(wchar_t));
+  std::copy(substitute.begin(),substitute.end(),buffer.names.begin());
+  std::copy(print.begin(),print.end(),buffer.names.begin()+static_cast<std::ptrdiff_t>(substitute.size()+1));
+  if(!CreateDirectoryW(link.c_str(),nullptr))throw Error("test junction mkdir");
+  HANDLE h=CreateFileW(link.c_str(),GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,nullptr);
+  DWORD returned=0;
+  const bool made=h!=INVALID_HANDLE_VALUE&&DeviceIoControl(h,FSCTL_SET_REPARSE_POINT,&buffer,
+                   static_cast<DWORD>(offsetof(Buffer,names)+bytes),nullptr,0,&returned,nullptr);
+  if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);
+  if(!made){RemoveDirectoryW(link.c_str());throw Error("test junction creation failed (requires local NTFS/ReFS)");}
+ }
+ ~TestJunction(){(void)RemoveDirectoryW(path_.c_str());}
+ TestJunction(const TestJunction&)=delete;TestJunction& operator=(const TestJunction&)=delete;
+};
+void windows_vault_files(const std::filesystem::path& folder){
+ auto outside=folder/L"outside";std::filesystem::create_directory(outside);
+ auto child=outside/L"child";std::filesystem::create_directory(child);
+ auto link=folder/L"junction";
+ {
+  TestJunction junction(link,outside);
+  rejects([&]{DataVault v(link);});
+  rejects([&]{DataVault v(link/L"child");});
+  check(std::filesystem::is_empty(child));
+ }
+ auto approved=folder/L"replacement-target",moved=folder/L"replacement-original";
+ std::filesystem::create_directory(approved);DataVault old(approved);
+ std::filesystem::rename(approved,moved);
+ {
+  TestJunction junction(approved,outside);
+  rejects([&]{old.read();});rejects([&]{old.write({{"mine.bad",Json(true)}},{});});
+  check(std::filesystem::is_empty(child)&&!std::filesystem::exists(outside/L".dating-sim-mod-data.json"));
+ }
+ auto unicode=folder/L"vault-日本語";std::filesystem::create_directory(unicode);DataVault uv(unicode);
+ check(uv.read().empty());
+ auto next=j(R"({"mine.unicode":"é😀"})").as<Json::Object>();uv.write(next,{});check(uv.read()==next);
+ auto file=unicode/L".dating-sim-mod-data.json";
+ std::filesystem::remove(file);std::filesystem::create_directory(file);
+ rejects([&]{uv.read();});rejects([&]{uv.write(next,{});});
+ std::filesystem::remove(file);
+ {std::ofstream raw(file,std::ios::binary);raw<<"invalid";}
+ rejects([&]{uv.read();});rejects([&]{uv.write(next,{});});
+ check(std::filesystem::file_size(file)==7);
+ std::cout<<"Windows junction, redirected approval, Unicode path and malformed target checks passed\n";
+}
+#endif
+
 void vault_files(const std::filesystem::path& folder){
  if(!DataVault::supported())return;
  DataVault vault(folder);auto initial=vault.read();
@@ -116,11 +194,23 @@ void vault_files(const std::filesystem::path& folder){
  rejects([&]{validate_vault(oversized);});
  auto linked=folder/"linked";std::filesystem::create_directory(linked);DataVault another(linked);
  auto original=folder/".dating-sim-mod-data.json", target=linked/".dating-sim-mod-data.json";
+#ifdef _WIN32
+ std::error_code link_error;std::filesystem::create_symlink(original,target,link_error);
+ if(!link_error){rejects([&]{another.read();});rejects([&]{another.write({},{});});std::filesystem::remove(target);}
+ else if(link_error.value()==ERROR_PRIVILEGE_NOT_HELD||link_error.value()==ERROR_ACCESS_DENIED||link_error.value()==ERROR_NOT_SUPPORTED||link_error==std::errc::permission_denied)
+  std::cout<<"Windows file-symlink test skipped: creation not authorized; junction tests remain mandatory\n";
+ else throw Error("unexpected Windows symlink fixture error");
+#else
  std::filesystem::create_symlink(original,target);rejects([&]{another.read();});rejects([&]{another.write({},{});});
- std::filesystem::remove(target);std::filesystem::create_hard_link(original,target);rejects([&]{another.read();});
+ std::filesystem::remove(target);
+#endif
+ std::filesystem::create_hard_link(original,target);rejects([&]{another.read();});rejects([&]{another.write({},{});});
  std::filesystem::remove(target);check(vault.read()==next);
  auto moved=folder/"moved";std::filesystem::rename(linked,moved);std::filesystem::create_directory(linked);
- rejects([&]{another.read();});
+ rejects([&]{another.read();});rejects([&]{another.write({},{});});
+#ifdef _WIN32
+ windows_vault_files(folder);
+#endif
 }
 Json& activity(ProfileContent& p,std::string_view id){
  auto& rows=std::get<Json::Array>(p.life.at("sample.social").at("activities").value);
@@ -204,7 +294,7 @@ void packed(const std::filesystem::path& path,const std::optional<std::filesyste
  save_tests(p);
 }
 }
-int main(int argc,char** argv){
+DATING_CLI_MAIN{
  try{scripts();mutation_smoke();dialogues();reactions();if(argc>=2){std::optional<std::filesystem::path> folder;if(argc==3){folder=argv[2];vault_files(*folder);}packed(argv[1],folder);}std::cout<<checks<<" native gameplay assertions passed\n";return 0;}
  catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

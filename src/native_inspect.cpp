@@ -1,17 +1,18 @@
 #include "dating/world.hpp"
+#include "dating/detail/cli.hpp"
 #include <iostream>
 #include <charconv>
 namespace {
-std::int64_t integer_arg(const char* p){
- std::string_view v(p);std::int64_t n=0;auto r=std::from_chars(v.data(),v.data()+v.size(),n);
+std::int64_t integer_arg(const dating::detail::CliChar* p){
+ auto v=dating::detail::cli_ascii(p);std::int64_t n=0;auto r=std::from_chars(v.data(),v.data()+v.size(),n);
  if(r.ec!=std::errc{}||r.ptr!=v.data()+v.size())throw dating::Error("integer argument");
  return n;
 }
 }
-int main(int argc,char** argv){
+DATING_CLI_MAIN{
  using namespace dating;
  try{
-  if(argc==3&&std::string_view(argv[1])=="--verify"){
+  if(argc==3&&detail::cli_flag(argv[1],"--verify")){
    Pack pack(argv[2]);pack.verify();
    std::cout<<dump_json(Json(Json::Object{{"kind",Json(pack.kind())},{"entries",Json(static_cast<std::int64_t>(pack.entries().size()))}}))<<'\n';
    return 0;

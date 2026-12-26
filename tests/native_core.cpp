@@ -1,4 +1,5 @@
 #include "dating/world.hpp"
+#include "dating/detail/windows_vault_path.hpp"
 #include <iostream>
 #include <limits>
 using namespace dating;
@@ -98,8 +99,23 @@ void mechanics_tests(){
  check(sha256("abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
  check(valid_pack_name("assets/portrait.PNG")&&!valid_pack_name("../file.json")&&!valid_pack_name("mods/run.exe")&&!valid_pack_name("a\\b.json"));
 }
+void windows_paths(){
+ using dating::detail::windows_vault_path;
+ auto p=windows_vault_path(LR"(c:\My Mods\日本語\)");
+ check(p.root==LR"(C:\)"&&p.components==std::vector<std::wstring>{L"My Mods",L"日本語"});
+ auto q=windows_vault_path(L"D:/games/vault");check(q.root==LR"(D:\)"&&q.components.size()==2);
+ for(auto bad:{L"",L"vault",LR"(C:relative)",LR"(C:\)",LR"(\\server\share\vault)",LR"(\\?\C:\vault)",
+               LR"(\\.\C:\vault)",LR"(C:\a\..\vault)",LR"(C:\a\.\vault)",LR"(C:\a\\vault)",
+               LR"(C:\folder:stream)",LR"(C:\a.\vault)",LR"(C:\a \vault)",LR"(C:\NUL.txt\vault)",
+               LR"(C:\CON .txt)",LR"(C:\COM1)",LR"(C:\LPT9)",L"C:\\COM\u00b9",L"C:\\a?b",L"C:\\a|b"})
+  rejects([&]{windows_vault_path(bad);});
+ std::wstring nul=L"C:\\a";nul.push_back(L'\0');nul+=L"b";rejects([&]{windows_vault_path(nul);});
+ rejects([]{windows_vault_path(L"C:\\"+std::wstring(256,L'a'));});
+ std::wstring deep=L"C:";for(int n=0;n<65;++n)deep+=L"\\a";rejects([&]{windows_vault_path(deep);});
+}
+
 }
 int main(){
- try{json_tests();tag_tests();dependency_tests();includes_tests();world_tests();mechanics_tests();std::cout<<checks<<" native assertions passed\n";return 0;}
+ try{json_tests();tag_tests();dependency_tests();includes_tests();world_tests();mechanics_tests();windows_paths();std::cout<<checks<<" native assertions passed\n";return 0;}
  catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

@@ -11,10 +11,11 @@ Security: no executable mod scripts, native plugins, raw filesystem/network acce
 
 ## Native C++20 gameplay candidate
 
-The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. The headless replay executable is not yet a player-facing mod manager or GUI. See [native migration and local build instructions](docs/native-port.md).
+The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. A Windows handle-relative vault backend is implemented; Windows compilation and runtime security checks still need to be executed. The headless replay executable is not yet a player-facing mod manager or GUI. See [native migration and local build instructions](docs/native-port.md).
 
-- Run `python -m tools.native_check` to build and test locally (C++20 and OpenSSL development library required).
-- Run `python -m tools.native_check --sanitize` to repeat the checks with undefined-behavior sanitizer.
+- Windows 10/11 is the primary target for new native host features. On Windows, run `.\tools\native_check.ps1` from Developer PowerShell with CMake, MSVC, OpenSSL Crypto and Python installed. See the build guide for dependencies and options.
+- On Linux, run `python -m tools.native_check` to build and test locally (C++20 and OpenSSL development library required).
+- Run `python -m tools.native_check --sanitize` on Linux to repeat the checks with undefined-behavior sanitizer.
 
 ## Local prototype
 

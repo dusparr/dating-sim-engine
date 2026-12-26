@@ -101,7 +101,7 @@ void DataVault::write(const Json::Object& next,const Json::Object& expected)cons
  // File contents were flushed before atomic rename; directory durability is best effort.
  (void)::fsync(dir.get());
 }
-#else
+#elif !defined(_WIN32)
 bool DataVault::supported(){return false;}
 DataVault::DataVault(const std::filesystem::path&){throw Error("native file vault not supported on this platform");}
 Json::Object DataVault::read()const{throw Error("native file vault not supported on this platform");}

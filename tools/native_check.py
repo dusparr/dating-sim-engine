@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def run(*args, **kwargs):
-    return subprocess.run([str(a) for a in args], check=True, text=True, **kwargs)
+    return subprocess.run([str(a) for a in args], check=True, encoding="utf-8", **kwargs)
 
 
 def expect(condition, message):
@@ -91,7 +91,7 @@ def malformed(exe, directory, original):
     for i, payload in enumerate(cases):
         bad = directory / f"bad-{i}.dsmod"
         bad.write_bytes(payload)
-        result = subprocess.run([str(exe), "--verify", str(bad)], capture_output=True, text=True)
+        result = subprocess.run([str(exe), "--verify", str(bad)], capture_output=True, encoding="utf-8")
         expect(result.returncode == 1, f"malformed pack {i} not cleanly rejected: {result.returncode}")
     return len(cases)
 
@@ -99,28 +99,47 @@ def malformed(exe, directory, original):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cxx", default=os.environ.get("CXX", "g++"))
-    parser.add_argument("--sanitize", action="store_true", help="enable UBSan")
+    parser.add_argument("--sanitize", action="store_true", help="enable UBSan in direct compiler mode")
+    parser.add_argument("--build-dir", type=Path, help="use locally built CMake executables rather than invoking a compiler")
+    parser.add_argument("--config", default="Debug", help="CMake configuration (default: Debug)")
+    parser.add_argument("--temp-root", type=Path, help="existing local directory for temporary fixtures")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="dating-native-") as tmp:
-        tmp = Path(tmp)
-        flags = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
-                 "-I", REPO/"include", "-g", "-O1"]
-        if args.sanitize:
-            flags += ["-fsanitize=undefined", "-fno-sanitize-recover=all"]
-        sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name not in ("native_inspect.cpp", "native_replay.cpp"))
-        run(args.cxx, *flags, "-c", *sources, cwd=tmp)
-        objects = sorted(tmp.glob("*.o"))
-        test, discovery, exe, game, script, replay = (tmp/name for name in ("native_core_test", "discovery_test", "dating_inspect", "native_game_test", "native_script_driver", "dating_replay"))
-        for source, target in [(REPO/"tests/native_core.cpp", test), (REPO/"src/native_inspect.cpp", exe), (REPO/"tests/native_game.cpp", game), (REPO/"tests/native_script_driver.cpp", script), (REPO/"src/native_replay.cpp", replay)]:
-            run(args.cxx, *flags, source, *objects, "-lcrypto", "-o", target)
-        run(args.cxx, *flags, REPO/"tests/discovery.cpp", "-o", discovery)
+    if args.build_dir and args.sanitize:
+        parser.error("--sanitize is only supported in direct compiler mode")
+    if os.name == "nt" and not args.build_dir:
+        parser.error("on Windows, first build with CMake/MSVC, then pass --build-dir; see docs/native-port.md")
+    with tempfile.TemporaryDirectory(prefix="dating-native-", dir=args.temp_root) as tmp:
+        tmp = Path(tmp).absolute()
+        names = ("native_core_test", "discovery_test", "dating_inspect", "native_game_test", "native_script_driver", "dating_replay")
+        if args.build_dir:
+            base = args.build_dir.resolve()
+            suffix = ".exe" if os.name == "nt" else ""
+            def find(name):
+                for directory in (base/args.config, base):
+                    path = directory/(name+suffix)
+                    if path.is_file():
+                        return path
+                raise FileNotFoundError(f"missing CMake executable {name+suffix} in {base/args.config} or {base}")
+            test, discovery, exe, game, script, replay = map(find, names)
+        else:
+            flags = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
+                     "-I", REPO/"include", "-g", "-O1"]
+            if args.sanitize:
+                flags += ["-fsanitize=undefined", "-fno-sanitize-recover=all"]
+            sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name not in ("native_inspect.cpp", "native_replay.cpp"))
+            run(args.cxx, *flags, "-c", *sources, cwd=tmp)
+            objects = sorted(tmp.glob("*.o"))
+            test, discovery, exe, game, script, replay = (tmp/name for name in names)
+            for source, target in [(REPO/"tests/native_core.cpp", test), (REPO/"src/native_inspect.cpp", exe), (REPO/"tests/native_game.cpp", game), (REPO/"tests/native_script_driver.cpp", script), (REPO/"src/native_replay.cpp", replay)]:
+                run(args.cxx, *flags, source, *objects, "-lcrypto", "-o", target)
+            run(args.cxx, *flags, REPO/"tests/discovery.cpp", "-o", discovery)
         run(test)
         run(discovery)
         print("Existing C++ discovery test passed", flush=True)
         manager = Manager(tmp/"reference")
         reference(manager)
-        # Cross-language vault format and explicit native host flush (POSIX only).
-        if os.name == "posix":
+        # Cross-language vault format and explicit native host flush (POSIX and Windows).
+        if os.name in ("posix", "nt"):
             from tools.mod_storage import DataVault
             vault_dir = tmp/"approved-vault"
             vault_dir.mkdir()
@@ -145,8 +164,8 @@ def main():
         src = tmp/"extended"
         shutil.copytree(ROOT, src)
         file = src/"social"/"world.json"
-        doc = json.loads(file.read_text())
-        campus = json.loads((src/"town"/"world.json").read_text())["locations"][1]
+        doc = json.loads(file.read_text(encoding="utf-8"))
+        campus = json.loads((src/"town"/"world.json").read_text(encoding="utf-8"))["locations"][1]
         for name, world, required, excluded in [
             ("second_school", "harbor", ["STUDENT"], []),
             ("restricted_school", "harbor", [], ["STUDENT"]),
@@ -155,7 +174,7 @@ def main():
             doc["locations"].append(dict(campus, id="sample.social."+name, world=world,
                                          capacity=1, required_character_tags=required,
                                          excluded_character_tags=excluded))
-        file.write_text(json.dumps(doc))
+        file.write_text(json.dumps(doc), encoding="utf-8")
         alt = Manager(tmp/"extended-cache")
         for mod in ("town", "people", "social"):
             alt.install_directory(src/mod)

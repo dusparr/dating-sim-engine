@@ -8,10 +8,14 @@ endif()
 enable_testing()
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 add_library(dating_core STATIC src/json.cpp src/tags.cpp src/package.cpp src/content.cpp src/world.cpp
-    src/script_value.cpp src/script.cpp src/runtime.cpp src/life_content.cpp src/life.cpp src/vault.cpp src/life_save.cpp)
+    src/script_value.cpp src/script.cpp src/runtime.cpp src/life_content.cpp src/life.cpp src/vault.cpp src/vault_windows.cpp src/life_save.cpp)
 target_compile_features(dating_core PUBLIC cxx_std_20)
 target_include_directories(dating_core PUBLIC include)
 target_link_libraries(dating_core PUBLIC OpenSSL::Crypto)
+if(WIN32)
+  target_compile_definitions(dating_core PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(dating_core PRIVATE ntdll)
+endif()
 
 add_executable(dating_inspect src/native_inspect.cpp)
 target_link_libraries(dating_inspect PRIVATE dating_core)
@@ -34,3 +38,10 @@ add_test(NAME native_game COMMAND native_game_test)
 
 add_executable(native_script_driver tests/native_script_driver.cpp)
 target_link_libraries(native_script_driver PRIVATE dating_core)
+
+# MinGW needs the Unicode CRT entry point for the filesystem-facing CLIs.
+if(MINGW)
+  foreach(target dating_inspect dating_replay native_game_test)
+    target_link_options(${target} PRIVATE -municode)
+  endforeach()
+endif()
