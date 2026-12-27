@@ -1282,21 +1282,404 @@
                 }
               ]
             },
-            "minItems": 1,
+            "minItems": 0,
             "maxItems": 12
           },
           "visible_if": {
             "$ref": "conditions.schema.json"
+          },
+          "controls": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "kind": {
+                      "const": "button"
+                    },
+                    "script": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16384
+                    },
+                    "enabled_if": {
+                      "$ref": "conditions.schema.json"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "script"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "kind": {
+                      "const": "int"
+                    },
+                    "script": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16384
+                    },
+                    "min": {
+                      "type": "integer",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "max": {
+                      "type": "integer",
+                      "minimum": -1000000000,
+                      "maximum": 1000000000
+                    },
+                    "enabled_if": {
+                      "$ref": "conditions.schema.json"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "script",
+                    "min",
+                    "max"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "kind": {
+                      "const": "select"
+                    },
+                    "script": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16384
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "uniqueItems": true
+                    },
+                    "enabled_if": {
+                      "$ref": "conditions.schema.json"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "script",
+                    "options"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "kind": {
+                      "const": "text"
+                    },
+                    "script": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16384
+                    },
+                    "max_length": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 256
+                    },
+                    "enabled_if": {
+                      "$ref": "conditions.schema.json"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "script",
+                    "max_length"
+                  ]
+                }
+              ]
+            },
+            "maxItems": 8,
+            "minItems": 0
           }
         },
         "required": [
           "id",
           "name",
           "rows"
+        ],
+        "anyOf": [
+          {
+            "properties": {
+              "rows": {
+                "minItems": 1
+              }
+            }
+          },
+          {
+            "required": [
+              "controls"
+            ],
+            "properties": {
+              "controls": {
+                "minItems": 1
+              }
+            }
+          }
         ]
       },
       "minItems": 0,
       "maxItems": 64
+    },
+    "relationship_seeds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "actor": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "target": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "dimension": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "value": {
+            "type": "integer",
+            "minimum": -1000000000,
+            "maximum": 1000000000
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "target",
+          "dimension",
+          "value"
+        ]
+      },
+      "maxItems": 256,
+      "minItems": 0
+    },
+    "encounters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "trigger": {
+            "enum": [
+              "time",
+              "conversation"
+            ]
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "location": {
+                "$ref": "actions.schema.json#/$defs/key"
+              },
+              "all_tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                },
+                "maxItems": 64,
+                "minItems": 0
+              },
+              "any_tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                },
+                "maxItems": 64,
+                "minItems": 0
+              },
+              "exclude_tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+                },
+                "maxItems": 64,
+                "minItems": 0
+              },
+              "allow_all": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "location"
+                ]
+              },
+              {
+                "required": [
+                  "all_tags"
+                ],
+                "properties": {
+                  "all_tags": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "any_tags"
+                ],
+                "properties": {
+                  "any_tags": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "allow_all"
+                ],
+                "properties": {
+                  "allow_all": {
+                    "const": true
+                  }
+                }
+              }
+            ]
+          },
+          "actor_tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64,
+            "minItems": 1
+          },
+          "target_tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z][A-Z0-9_]{0,63}|[a-z][a-z0-9_.]{0,127}:[A-Z][A-Z0-9_]{0,63})$"
+            },
+            "maxItems": 64,
+            "minItems": 1
+          },
+          "cooldown": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10080
+          },
+          "relationship_effects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "actions.schema.json#/$defs/key"
+                },
+                "delta": {
+                  "type": "integer",
+                  "minimum": -1000000000,
+                  "maximum": 1000000000
+                }
+              },
+              "required": [
+                "id",
+                "delta"
+              ]
+            },
+            "maxItems": 4,
+            "minItems": 0
+          },
+          "condition": {
+            "$ref": "conditions.schema.json"
+          },
+          "script": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "trigger",
+          "location",
+          "actor_tags",
+          "target_tags",
+          "cooldown",
+          "relationship_effects"
+        ]
+      },
+      "maxItems": 64,
+      "minItems": 0
     }
   },
   "required": []

@@ -21,16 +21,19 @@ class Game:
         self.export_programs={k:validate_export(e["source"]) for k,e in self.data["exports"].items()}
         self.start_id=start
         self.seed=seed
-        documents={owner:{k:v for k,v in doc.items() if k not in ("quests","panels") or v} for owner,doc in documents.items()}
+        documents={owner:{k:v for k,v in doc.items() if k not in ("quests","panels","relationship_seeds","encounters") or v} for owner,doc in documents.items()}
         self.fingerprint=hashlib.sha256(json.dumps(["shared-game-writes-v1",definitions,documents,seed,profile_identity,{k:sorted(v) for k,v in permissions.items()},{k:sorted(v) for k,v in self.dependencies.items()}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
         spec=self.data["starts"][start]
         self.player=spec["player"]
         self.values={}; self.relations={};self.items={};self.appointments={};self.session=None;self.last_minigame=None
         self.serial=0;self.journal=[];self.last_trace=[];self.vault_initial=None;self.vault_data=None
-        self.history=[];self.quest_visible=set();self.quest_progress=set()
+        self.history=[];self.quest_visible=set();self.quest_progress=set();self.encounter_due={};self.encounter_log=[]
         self.world.positions[self.player]=spec["location"]
         self.world.advance(spec["tick"],[self.player])
         if not self._can_enter(spec["location"]):raise ValueError("ineligible starting location")
+        for _,r in sorted(self.data["relationship_seeds"].items()):
+            a,b,d=r["actor"],r["target"],r["dimension"]
+            self.relations[a,b,d]=r["value"];self._relation_tags(a,b,d)
         self._update_quests()
     @property
     def tick(self):return self.world.tags.now
@@ -162,12 +165,71 @@ class Game:
                 kind=r["kind"]
                 val=r["value"] if kind=="text" else self.world.state.get(r["key"],0) if kind=="state" else self.stat(self.player,r["id"]) if kind=="stat" else self.item_count(self.player,r["id"])
                 rows.append(dict(label=r["label"],value=val))
-            panels.append(dict(id=key,name=p["name"],rows=rows))
+            panel=dict(id=key,name=p["name"],rows=rows)
+            if "controls" in p:
+                panel["controls"]=[dict({k:v for k,v in c.items() if k not in ("script","enabled_if")},
+                    enabled=not self._busy() and ("enabled_if" not in c or self._condition(c["enabled_if"]))) for c in p["controls"]]
+            panels.append(panel)
         return dict(history=[dict(h,speaker=self.name(h["speaker"])) for h in self.history],quests=quests,panels=panels)
+    def _panel(self,panel,control,**args):
+        if self._busy() or set(args)-{"input"}:raise ValueError("panel unavailable")
+        p=self.data["panels"][panel]
+        if "visible_if" in p and not self._condition(p["visible_if"]):raise ValueError("panel not visible")
+        c=next((c for c in p.get("controls",[]) if c["id"]==control),None)
+        if c is None or ("enabled_if" in c and not self._condition(c["enabled_if"])):raise ValueError("control disabled or missing")
+        k=c["kind"];v=args.get("input",False)
+        if k=="button":
+            if "input" in args:raise ValueError("unexpected panel input")
+        elif "input" not in args:raise ValueError("missing panel input")
+        elif k=="int":number(v,c["min"],c["max"])
+        elif k=="select":
+            if not isinstance(v,str) or v not in c["options"]:raise ValueError("invalid panel selection")
+        elif not isinstance(v,str) or len(v)>c["max_length"]:raise ValueError("panel input length")
+        ctx=dict(player=self.player,panel=panel,control=control,input=v)
+        self.world.state=run_script(c["script"],self.world.state,can_write=lambda k:self.world.can_write_state(k,self.owners[panel]),
+            tags=self.world.tags,context=ctx,fuel=self._script_fuel)
+        del ctx["input"];self.last_trace+=self.world.dispatch("panel.action",ctx)
+    def _encounters(self,op,previous_tick):
+        remaining=8192;fired=0
+        def busy(actor):return any(actor in a.participants for a in self.world.activities.active.values())
+        for key,s in sorted(self.data["encounters"].items()):
+            if fired>=8 or remaining==0:break
+            conversation=s["trigger"]=="conversation"
+            if conversation:
+                if not self.session or self.session["id"] not in self.world.conversations or self.session["id"] not in self.world.activities.active or op not in ("start","choose"):continue
+            elif self.tick<=previous_tick:continue
+            if self.tick<self.encounter_due.get(key,0):continue
+            selector=s["location"];matched=False;positions=sorted(self.world.positions.items())
+            for actor,loc in positions:
+                if remaining==0 or matched:break
+                if not loc or busy(actor) or not self.world.tags.matches(actor,all_tags=s["actor_tags"]) or ("location" in selector and loc!=selector["location"]) or not self.world.tags.matches(loc,**{k:selector[k] for k in ("all_tags","any_tags","exclude_tags") if k in selector}):continue
+                if conversation and (actor in (self.player,self.session["partner"]) or loc!=self.location):continue
+                for target,target_loc in positions:
+                    if remaining==0:break
+                    remaining-=1
+                    if actor==target or target_loc!=loc or not self.world.tags.matches(target,all_tags=s["target_tags"]):continue
+                    if conversation:
+                        if target not in (self.player,self.session["partner"]):continue
+                    elif busy(target):continue
+                    ctx=dict(player=self.player,actor=actor,target=target,location=loc,encounter=key,relationship=self.relation_entity(actor,target))
+                    if conversation:ctx.update(activity=self.session["id"],partner=self.session["partner"])
+                    if "condition" in s and not evaluate(s["condition"],self.world.tags,self.world.state,ctx):continue
+                    self.encounter_due[key]=self.tick+s["cooldown"];fired+=1;matched=True
+                    for e in s["relationship_effects"]:
+                        d=e["id"];spec=self.data["relationships"][d];old=self.relation(actor,target,d)
+                        v=max(spec["min"],min(spec["max"],old+e["delta"]))
+                        if (actor,target,d) not in self.relations and len(self.relations)>=20000:raise ValueError("relationship storage")
+                        self.relations[actor,target,d]=v;entity=self._relation_tags(actor,target,d)
+                        if v!=old:self.last_trace+=self.world.dispatch("relationship.changed",dict(ctx,dimension=d,entity=entity))
+                    if "script" in s:self.world.state=run_script(s["script"],self.world.state,can_write=lambda k:self.world.can_write_state(k,self.owners[key]),tags=self.world.tags,context=ctx,fuel=self._script_fuel)
+                    self.last_trace+=self.world.dispatch("encounter.occurred",ctx)
+                    self.encounter_log.append(dict(id=key,name=s["name"],actor=actor,target=target,location=loc,tick=self.tick));self.encounter_log=self.encounter_log[-32:]
+                    if self.session and self.session["id"] not in self.world.activities.active and self.session["id"] not in self.world.activities.suspended:self.session=None
+                    break
     def command(self,op,**args):
         # Only explicitly registered host commands may enter the replay journal.
         if len(self.journal)>=self.MAX_COMMANDS:raise ValueError("session journal full")
-        methods={"travel":self._travel,"wait":self._wait,"book":self._book,"start":self._start,"choose":self._choose,"resolve":self._resolve}
+        methods={"travel":self._travel,"wait":self._wait,"book":self._book,"start":self._start,"choose":self._choose,"resolve":self._resolve,"panel":self._panel}
         if op not in methods:raise ValueError("unknown command")
         working=deepcopy(self);working.last_trace=[];working._script_fuel=Fuel()
         if op=="choose" and working.session:
@@ -175,6 +237,7 @@ class Game:
             caption=next((c["text"] for c in working.choices() if c["id"]==choice),choice)
             working._history_line("choice",working.player,caption)
         getattr(working,methods[op].__name__)(**args)
+        working._encounters(op,self.tick)
         if working.session and op in ("start","choose"):
             working._history_line("line",working.session["partner"],working.dialogue_text())
         working._update_quests()

@@ -202,8 +202,7 @@ the opening-screen controls and the native host play/save/restore bridge.
 ## Authoring and player tools
 
 On the game status sidebar: Conversation history shows the last 64 lines and
-choices, Quest journal lists revealed objectives, declared panels display
-read-only data. Inspect game state accepts an entity ID (initially the player)
+choices, Quest journal lists revealed objectives, declared panels display data and optional validated controls. Inspect game state accepts an entity ID (initially the player)
 and shows tag grants, ownership, relationships, session and last event trace
 as selectable text. This is read-only trusted-host diagnostics, not an eval
 console or mod scripting endpoint. Requests are recorded in the normal engine
@@ -217,3 +216,31 @@ accounting). Least-recently-used entries are evicted rather than flushing the
 entire cache. Cache hits reuse the resource without base64 decoding, image
 allocation or audio reconstruction. Active resources, GPU overhead and
 transient decoder buffers are outside the cache's raw-byte accounting.
+
+
+## Systems demo and campaigns
+
+Choose **Install systems demo** to load the four original Harbor Days
+packages plus the optional systems mechanics (five packages total). In
+Archive club, set notice level, choose a focus, submit a short note or
+practice cataloguing. Travel to the campus to see NPC relationship changes.
+With notice level set, chat with Alma and another character may interrupt.
+The Relationship network and World encounters buttons show recorded edges
+and recent encounter events. Tag-based world rules, not ad hoc UI code,
+implement the interruption.
+
+Enter an optional campaign ID (1–24 lowercase letters, digits or hyphen)
+before opening the game. Campaign slots have a campaign_<id>_ prefix;
+the save list can filter to that campaign. Quicksave writes one named slot,
+autosave rotates three slots after every ten successful commands while
+enabled. Restore the quicksave or any previous checkpoint from the library.
+To start a fresh campaign, use an unused ID; an existing named campaign must
+be restored from one of its own slots to avoid accidentally overwriting
+another story. Explicit manual slots are also available.
+
+For non-vault live games, choose an earlier command count and a new backup
+slot, then review rollback. The trusted native host replays the original
+pinned profile to that point and saves the full pre-rollback branch before
+changing live state. Rollback does not synchronize or rewind external data.
+Vault-bearing sessions cannot use live rollback. Save and command budgets
+still apply, so very long campaigns remain a later milestone.

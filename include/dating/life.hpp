@@ -49,7 +49,10 @@ class LifeGame {
  std::optional<LifeSession> session_;
  Json last_minigame_;
  std::optional<Json::Object> vault_data_,vault_initial_;
- Json::Array journal_,history_;
+ Json::Array journal_,history_,encounter_log_;
+ std::map<std::string,std::int64_t,std::less<>> encounter_due_;
+ void panel_action(const Json&,script::Fuel&);
+ void encounters(std::string_view,std::int64_t,script::Fuel&);
  std::set<StatePair> quest_progress_;
  std::set<std::string> quest_visible_;
  void update_quests();

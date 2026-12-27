@@ -411,10 +411,18 @@ std::vector<SaveSlot> ModManager::saves()const{
  while(s.row()){if(out.size()>=slot_limit)throw Error("save slot count");out.push_back(slot_row(s));}
  return out;
 }
-SaveSlot ModManager::save_game(std::string_view name,std::string_view profile,const LifeGame& game){
+SaveSlot ModManager::save_game(std::string_view name,std::string_view profile,const LifeGame& game,bool require_new){
  // The live native game is already authorized for its in-memory vault, if
  // present. Arbitrary imported JSON cannot grant itself this permission.
- return impl_->store_save(name,profile,game.save(),game.vault_snapshot().has_value());
+ return impl_->store_save(name,profile,game.save(),game.vault_snapshot().has_value(),require_new);
+}
+LifeGame ModManager::rewind_game(std::string_view profile,const LifeGame& game,std::size_t keep)const{
+ if(game.vault_snapshot()||keep>=game.journal().size())throw Error("rollback requires non-vault live session and earlier checkpoint");
+ auto save=parse_json(game.save(),{save_limit,500000,64});
+ auto candidate=load_profile({std::string(profile),save.at("start").as<std::string>(),save.at("seed").as<std::int64_t>()});
+ if(candidate.fingerprint()!=game.fingerprint())throw Error("rollback profile changed");
+ for(std::size_t i=0;i<keep;++i)candidate.command(game.journal()[i]);
+ return candidate;
 }
 SaveSlot ModManager::import_save(std::string_view name,std::string_view profile,std::string_view raw){
  return impl_->store_save(name,profile,raw,false);

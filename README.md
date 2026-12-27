@@ -31,7 +31,16 @@ The launcher always configures and incrementally builds the local sources
 decoder. For a preinstalled vcpkg toolchain, set `VCPKG_ROOT` or pass
 `-ToolchainFile "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"`.
 The launcher uses classic local packages without installing dependencies
-automatically. Set `GODOT_EXE` to a full Godot executable path if not on PATH;
+automatically. If you already use vcpkg and need the x64 development packages,
+install them explicitly in your local toolchain:
+
+```bat
+C:\vcpkg\vcpkg.exe install openssl sqlite3 curl zlib --triplet x64-windows
+set VCPKG_ROOT=C:\vcpkg
+BuildAndRun.bat -Godot "C:\Godot\Godot.exe"
+```
+
+Set `GODOT_EXE` to a full Godot executable path if not on PATH;
 set `DATING_NO_PAUSE=1` to suppress the batch failure pause in scripts.
 The Windows launcher invokes only the trusted repository PowerShell script
 with a process-local execution policy override; it does not change system
@@ -91,3 +100,19 @@ All enabled mods share validated game-state write permissions. Optional [player-
 - Review/copy non-vault v2 saves to an updated active profile from the library.
 - Run `python -m tools.native_authoring_check --engine build/Debug/dating_manager.exe`
   for focused local feature checks, or the normal native suite for regressions.
+
+
+## Systems demo, graph editor and campaigns
+
+- **Install systems demo** from the opening library: an optional fifth
+  original content pack exercises interactive panel inputs, seeded NPC
+  relationships and tag-driven dynamic encounters.
+- `python -m tools.conversation_editor [life.json]` opens the local visual
+  dialogue graph editor (Python/Tkinter). Add nodes, choices, loops, state
+  requirements, effects and conditional branches; save to a new JSON file.
+  Validate the whole mod with tools.mod_check before import.
+- Named campaigns provide quicksave, three rotating autosaves, filtered
+  save lists and rollback with a preserved backup. See the
+  [frontend guide](docs/native-frontend.md).
+- Run `python -m tools.native_systems_check --engine build/Debug/dating_manager.exe`
+  for the local systems/graph acceptance checks.

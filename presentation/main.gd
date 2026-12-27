@@ -24,6 +24,10 @@ var installed := []
 var remote := []
 var loadouts := []
 var saves := []
+var visible_saves := []
+var campaign_id := ""
+var campaign_only := false
+var autosave_enabled := true
 var scenario: LineEdit
 var scenario_options: OptionButton
 var preview_status: Label
@@ -58,6 +62,7 @@ var stage_bg: TextureRect
 var portrait: TextureRect
 var smoke := false
 var integration_smoke := false
+var systems_smoke := false
 var pending_images: Array = []
 var log_path: String
 
@@ -77,6 +82,9 @@ func _ready() -> void:
 			smoke = true
 		if args[i] == "--integration-smoke":
 			integration_smoke = true
+		if args[i] == "--systems-smoke":
+			integration_smoke = true
+			systems_smoke = true
 	log_path = ProjectSettings.globalize_path("user://ui-debug.log")
 	decoder_path=engine_path.get_base_dir().path_join("dating_decode.exe" if OS.get_name()=="Windows" else "dating_decode")
 	audio=AudioStreamPlayer.new()
@@ -400,6 +408,7 @@ func show_library() -> void:
 	btn(top,"Refresh",refresh_library)
 	btn(top,"Install demo",install_demo)
 	btn(top,"Install expanded demo",func(): demo_root="sample.guest";command_queue=["town","people","social","guest"];install_demo_next())
+	btn(top,"Install systems demo",func(): demo_root="sample.systems";command_queue=["town","people","social","guest","systems"];install_demo_next())
 	btn(top,"Import package",func(): choose_file(false,func(p): invoke("install",[p],null,func(_v): refresh_library())))
 	btn(top,"Pack source folder",func(): choose_file(true,func(p): invoke("pack-install",[p],null,func(_v): refresh_library())))
 	var columns:=hrow(page)
@@ -463,15 +472,35 @@ func show_library() -> void:
 	btn(loads,"Activate selected",func(): var idx=loadout_list.get_selected_items();if not idx.is_empty(): invoke("use-loadout",[loadouts[idx[0]].name],null,func(_v): start_active()))
 	btn(loads,"Forget selected",func(): var idx=loadout_list.get_selected_items();if not idx.is_empty(): ask("Forget loadout","Remove this saved configuration?",func(): invoke("forget-loadout",[loadouts[idx[0]].name],null,func(_v): refresh_lists())))
 	var storage:=section(bottom,"Saves and cache")
+	var campaign_field:=line(storage,campaign_id,"Campaign ID (optional)")
+	campaign_field.max_length=24
+	campaign_field.text_changed.connect(func(v): campaign_id=v;populate_lists())
+	var autosave_toggle:=CheckButton.new()
+	autosave_toggle.text="Autosave every 10 commands in named campaign"
+	autosave_toggle.button_pressed=autosave_enabled
+	autosave_toggle.toggled.connect(func(value): autosave_enabled=value)
+	storage.add_child(autosave_toggle)
+	var campaign_filter:=CheckButton.new()
+	campaign_filter.text="Show only this campaign"
+	campaign_filter.button_pressed=campaign_only
+	campaign_filter.toggled.connect(func(value): campaign_only=value;populate_lists())
+	storage.add_child(campaign_filter)
 	saves_list=ItemList.new()
 	saves_list.custom_minimum_size=Vector2(440,110)
 	storage.add_child(saves_list)
 	btn(storage,"Restore selected",restore_selected)
+	btn(storage,"Restore campaign quicksave",func():
+		for m in saves:
+			if str(m.name)=="campaign_"+campaign_id+"_quick":
+				open_session({"op":"open","slot":m.name,"digest":m.sha256})
+				return
+		status.text="No quicksave for this campaign."
+	)
 	var migration_slot:=line(storage,"","New migration save slot")
 	btn(storage,"Review migration to active profile",func():
 		var idx:=saves_list.get_selected_items()
 		if idx.is_empty() or migration_slot.text.is_empty(): return
-		var source: String=saves[idx[0]].name
+		var source: String=visible_saves[idx[0]].name
 		var destination:=migration_slot.text
 		invoke("migration-preview",[source],null,func(report):
 			if not report.ok:
@@ -481,7 +510,7 @@ func show_library() -> void:
 			ask("Create migrated save: "+destination,details,func(): invoke("migrate-save",[source,destination],{"token":report.token},func(_v): refresh_lists()))
 		)
 	)
-	btn(storage,"Forget selected",func(): var idx=saves_list.get_selected_items();if not idx.is_empty(): ask("Forget save","Remove the selected save slot? Its blob can be cleaned later.",func(): invoke("forget-save",[saves[idx[0]].name],null,func(_v): refresh_lists())))
+	btn(storage,"Forget selected",func(): var idx=saves_list.get_selected_items();if not idx.is_empty(): ask("Forget save","Remove the selected save slot? Its blob can be cleaned later.",func(): invoke("forget-save",[visible_saves[idx[0]].name],null,func(_v): refresh_lists())))
 	btn(storage,"Review cache cleanup",func(): invoke("cleanup-preview",[],null,func(data): ask("Remove unused cached data",str(data.files.size())+" unreferenced files, "+str(data.bytes)+" bytes. Active and saved profiles are retained.",func(): invoke("cleanup",[],null,func(_v): refresh_lists()))))
 	populate_lists()
 
@@ -494,7 +523,11 @@ func populate_lists() -> void:
 	loadout_list.clear()
 	for m in loadouts: loadout_list.add_item(m.name+"  ·  "+m.start)
 	saves_list.clear()
-	for m in saves: saves_list.add_item(m.name+"  ·  "+m.profile_sha256.substr(0,8))
+	visible_saves=[]
+	for m in saves:
+		if campaign_only and (campaign_id.is_empty() or not str(m.name).begins_with("campaign_"+campaign_id+"_")): continue
+		visible_saves.append(m)
+		saves_list.add_item(m.name+"  ·  "+m.profile_sha256.substr(0,8))
 
 func refresh_library() -> void:
 	invoke("list",[],null,func(data): installed=data;populate_lists();fetch_registry())
@@ -662,6 +695,9 @@ func _session_finished(op: String, body: String, broken: bool) -> void:
 
 func open_session(request: Dictionary) -> void:
 	stop_live()
+	if not campaign_id.is_empty():
+		request.campaign=campaign_id
+		request.autosave=autosave_enabled
 	if not vault_folder.is_empty():
 		request.vault_folder=vault_folder
 		vault_folder="" # one-time player grant, not persisted by a mod or save
@@ -673,7 +709,10 @@ func start_active() -> void:
 func restore_selected() -> void:
 	var indices:=saves_list.get_selected_items()
 	if indices.is_empty(): return
-	var m: Dictionary=saves[indices[0]]
+	var m: Dictionary=visible_saves[indices[0]]
+	if str(m.name).begins_with("campaign_"):
+		var components:=str(m.name).split("_")
+		if components.size()>=3: campaign_id=components[1]
 	open_session({"op":"open","slot":m.name,"digest":m.sha256})
 
 func accept_view(data: Dictionary) -> void:
@@ -684,6 +723,10 @@ func accept_view(data: Dictionary) -> void:
 	vault_enabled=data.vault_enabled
 	vault_dirty=data.vault_dirty
 	render_game()
+	if data.get("autosave_failed",false): status.text="Autosave failed; gameplay retained. See engine log."
+	elif data.has("autosaved"): status.text="Autosaved "+str(data.autosaved.name)
+	elif data.has("backup"): status.text="Rolled back; prior branch saved as "+str(data.backup.name)
+	elif data.has("saved"): status.text="Saved "+str(data.saved.name)
 
 func show_detail(title: String,body: String) -> void:
 	var dialog:=AcceptDialog.new()
@@ -705,6 +748,37 @@ func show_history() -> void:
 	for entry in current_view.get("history",[]):
 		entries.append("["+str(int(entry.tick))+"] "+str(entry.speaker)+": "+str(entry.text))
 	show_detail("Conversation history","\n\n".join(entries) if not entries.is_empty() else "No conversations yet.")
+
+func panel_controls(parent: Node,panel: Dictionary) -> void:
+	for spec in panel.get("controls",[]):
+		var command: Dictionary={"op":"panel","panel":panel.id,"control":spec.id}
+		var field: Control=null
+		match str(spec.kind):
+			"int":
+				var spin:=SpinBox.new()
+				spin.min_value=float(spec.min);spin.max_value=float(spec.max)
+				spin.step=1;spin.value=clampf(0,spin.min_value,spin.max_value)
+				spin.editable=spec.enabled
+				field=spin
+			"select":
+				var options:=OptionButton.new()
+				for option in spec.options: options.add_item(str(option))
+				options.disabled=not spec.enabled
+				field=options
+			"text":
+				var entry:=LineEdit.new()
+				entry.max_length=int(spec.max_length)
+				entry.editable=spec.enabled
+				field=entry
+		if field!=null: parent.add_child(field)
+		var button:=btn(parent,str(spec.label),func():
+			var request:=command.duplicate()
+			if field is SpinBox: request.input=int(field.value)
+			elif field is OptionButton: request.input=field.get_item_text(field.selected)
+			elif field is LineEdit: request.input=field.text
+			session_request({"op":"command","command":request},accept_view)
+		)
+		button.disabled=not spec.enabled
 
 func render_game() -> void:
 	clear_page()
@@ -805,6 +879,22 @@ func render_game() -> void:
 	for panel_data in current_view.get("panels",[]):
 		var panel:=section(side,str(panel_data.name))
 		for field in panel_data.rows: panel.add_child(label(str(field.label)+": "+str(field.value),14))
+		panel_controls(panel,panel_data)
+	var network: Array=current_view.get("network",[])
+	if not network.is_empty():
+		btn(side,"Relationship network",func():
+			var entries: PackedStringArray=[]
+			for edge in network:
+				entries.append(str(edge.actor_name)+" → "+str(edge.target_name)+" • "+str(edge.name)+": "+str(edge.value))
+			show_detail("Relationship network", "\n".join(entries))
+		)
+	var encounters: Array=current_view.get("encounters",[])
+	if not encounters.is_empty():
+		btn(side,"World encounters",func():
+			var entries: PackedStringArray=[]
+			for event in encounters: entries.append(str(event.name)+" — "+str(event.actor_name)+" / "+str(event.target_name)+" at "+str(event.location_name)+" (tick "+str(int(event.tick))+")")
+			show_detail("Encounter history","\n".join(entries))
+		)
 	var debug_entity:=line(side,str(state.player),"Entity ID")
 	btn(side,"Inspect game state (developer)",func():
 		session_request({"op":"inspect","entity":debug_entity.text},func(data): show_detail("Developer diagnostics",JSON.stringify(data,"  ")))
@@ -826,7 +916,29 @@ func render_game() -> void:
 		side.add_child(label("Recent events",18,ACCENT))
 		side.add_child(label("\n".join(events.slice(0,12)),14,MUTED))
 	var slot:=line(side,"","Save slot")
-	btn(side,"Save progress",func(): if not slot.text.is_empty(): session_request({"op":"save","slot":slot.text},accept_view))
+	btn(side,"Save progress",func():
+		if not slot.text.is_empty():
+			var save_name:=slot.text if campaign_id.is_empty() else "campaign_"+campaign_id+"_manual_"+slot.text
+			session_request({"op":"save","slot":save_name},accept_view)
+	)
+	if not campaign_id.is_empty():
+		side.add_child(label("Campaign: "+campaign_id,14,MUTED))
+		btn(side,"Quick save",func(): session_request({"op":"quicksave"},accept_view))
+	if not vault_enabled and journal_count>0:
+		var keep:=SpinBox.new()
+		keep.min_value=0;keep.max_value=journal_count-1;keep.value=maxi(0,journal_count-1)
+		keep.step=1
+		side.add_child(label("Rollback to command count",14,MUTED))
+		side.add_child(keep)
+		var backup_name:=line(side,("campaign_"+campaign_id+"_" if not campaign_id.is_empty() else "")+"backup_"+str(journal_count),"New backup slot")
+		btn(side,"Review rollback",func():
+			var target:=int(keep.value)
+			var backup:=backup_name.text
+			var previous:=journal_count
+			ask("Rewind live game","Return to command "+str(target)+" and preserve all current progress in new save "+backup+"?",func():
+				session_request({"op":"rollback","keep":target,"expected_count":previous,"backup":backup},accept_view)
+			)
+		)
 	if vault_enabled:
 		side.add_child(label("Shared mod data: "+("unwritten changes" if vault_dirty else "synchronized"),14,MUTED))
 		btn(side,"Write mod data",func(): ask("Write shared mod data","Apply staged changes to the approved folder now?",func(): session_request({"op":"flush"},accept_view)))
@@ -940,19 +1052,26 @@ func _decode_finished(item: Array,key: String,body: String) -> void:
 	load_next_image()
 
 func integration_install() -> void:
-	command_queue=["town","people","social","guest"]
+	command_queue=["town","people","social","guest","systems"] if systems_smoke else ["town","people","social","guest"]
 	integration_next()
 
 func integration_next() -> void:
 	if command_queue.is_empty():
-		invoke("preview",[],{"roots":{"sample.guest":"*"},"start":"sample.people.harbor"},func(report):
-			assert(report.ok and report.packages.size()==4 and report.scenarios.size()==1)
-			invoke("activate",["sample.people.harbor","0"],{"sample.guest":"*"},func(_v):
-				session_request({"op":"open"},func(data):
+		var roots: Dictionary={"sample.systems":"*"} if systems_smoke else {"sample.guest":"*"}
+		invoke("preview",[],{"roots":roots,"start":"sample.people.harbor"},func(report):
+			assert(report.ok and report.packages.size()==(5 if systems_smoke else 4) and report.scenarios.size()==1)
+			invoke("activate",["sample.people.harbor","0"],roots,func(_v):
+				var request: Dictionary={"op":"open"}
+				if systems_smoke:
+					campaign_id="ui-test"
+					request.campaign=campaign_id
+					request.autosave=true
+				session_request(request,func(data):
 					accept_view(data)
 					assert(not current_view.location.is_empty())
 					assert(current_view.actions.size()>0)
-					integration_play()
+					if systems_smoke: integration_systems_test.call_deferred()
+					else: integration_play()
 				)
 			)
 		)
@@ -993,3 +1112,35 @@ func integration_step(trace: Array,pid: int) -> void:
 			get_tree().quit(0)
 		)
 	)
+
+func find_button(parent: Node,caption: String) -> Button:
+	if parent is Button and parent.text==caption: return parent
+	for child in parent.get_children():
+		var found:=find_button(child,caption)
+		if found!=null: return found
+	return null
+
+func integration_systems_test() -> void:
+	var notice:=find_button(page,"Set notice level")
+	assert(notice!=null)
+	var field:=notice.get_parent().get_child(notice.get_index()-1) as SpinBox
+	assert(field!=null)
+	field.value=1
+	notice.pressed.emit()
+	while busy: await get_tree().process_frame
+	assert(journal_count==1 and int(current_view.state.state["sample.systems.notice"])==1)
+	var practice:=find_button(page,"Practice cataloguing")
+	assert(practice!=null and not practice.disabled)
+	practice.pressed.emit()
+	while busy: await get_tree().process_frame
+	assert(journal_count==2 and int(current_view.state.state["sample.systems.practice"])==1)
+	var network:=find_button(page,"Relationship network")
+	assert(network!=null)
+	var quick:=find_button(page,"Quick save")
+	assert(quick!=null)
+	quick.pressed.emit()
+	while busy: await get_tree().process_frame
+	assert(status.text.begins_with("Saved campaign_ui-test_quick"))
+	stop_live()
+	print("Dating frontend systems smoke: native integer panel, button, network and campaign quicksave passed")
+	get_tree().quit(0)

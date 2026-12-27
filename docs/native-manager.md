@@ -218,3 +218,20 @@ overwritten. A changed source, target or output requires another review.
 The old profile remains usable via the original save. Vault-bearing saves,
 older save formats, renamed/missing start IDs and incompatible replay commands
 are not automatically repaired. No external vault access occurs.
+
+
+## Campaign checkpoints (trusted live session API)
+
+The trusted host may include `campaign` (1–24 lowercase letters, digits,
+or hyphen) and boolean `autosave` with session open. There is no new save
+schema: campaign slots are normal named v2 saves. A previously used campaign
+must be restored from one of its slots. Autosave rotates three slots at ten
+successful commands per checkpoint; failed autosave logs an error without
+losing the accepted live game command. The `quicksave` request writes
+campaign_<id>_quick. The `rollback` operation accepts keep (earlier command
+count), expected_count (the reviewed current count), and backup (fresh
+slot name). It checks the pinned profile, replays the requested prefix, and
+publishes the prior complete journal to the new backup before switching the
+live game. Existing slots cannot be overwritten by rollback. Vault-bearing
+games cannot roll back. Neither mods nor panel scripts can invoke these
+trusted-host operations.

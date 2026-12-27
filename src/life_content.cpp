@@ -78,6 +78,23 @@ LifeContent::LifeContent(const RuntimeWorld& w,const LifeDocuments& docs){
  for(auto& [id,s]:records("items")){
   fields(s,{"id","name","max_stack","tags"},{"description"});text(s.at("name"));num(s.at("max_stack"),1,lim);tag_list(s.at("tags"));if(auto p=s.get("description"))text(*p,4096);
  }
+ std::set<StateTriple> seeds;
+ for(auto& [id,s]:records("relationship_seeds")){
+  fields(s,{"id","actor","target","dimension","value"});auto a=str(s.at("actor")),b=str(s.at("target")),d=str(s.at("dimension"));
+  if(a==b||!w.data.characters.contains(a)||!w.data.characters.contains(b)||!seeds.emplace(a,b,d).second)throw Error("relationship seed references or duplicate");
+  auto& spec=record("relationships",d);num(s.at("value"),num(spec.at("min")),num(spec.at("max")));
+ }
+ if(records("encounters").size()>64)throw Error("encounter count budget");
+ for(auto& [id,s]:records("encounters")){
+  fields(s,{"id","name","trigger","location","actor_tags","target_tags","cooldown","relationship_effects"},{"condition","script"});text(s.at("name"));
+  auto trigger=str(s.at("trigger"));if(trigger!="time"&&trigger!="conversation")throw Error("encounter trigger");
+  read_selector(s.at("location"));if(tag_list(s.at("actor_tags")).empty()||tag_list(s.at("target_tags")).empty())throw Error("encounter needs explicit character tags");
+  num(s.at("cooldown"),1,10080);if(auto p=s.get("condition"))validate_condition(*p);
+  std::set<std::string> dims;for(auto& e:bounded_array(s.at("relationship_effects"),4)){
+   fields(e,{"id","delta"});auto d=str(e.at("id"));record("relationships",d);if(!dims.insert(d).second)throw Error("duplicate encounter dimension");num(e.at("delta"));
+  }
+  if(auto p=s.get("script"))programs_.emplace(program_key(id,"encounter"),script::Program(str(*p)));
+ }
  for(auto group:{"quests","panels"})if(records(group).size()>64)throw Error("journal/panel count budget");
  for(auto& [id,s]:records("quests")){
   fields(s,{"id","name","description","objectives"},{"visible_if"});text(s.at("name"));text(s.at("description"),1024);
@@ -86,9 +103,23 @@ LifeContent::LifeContent(const RuntimeWorld& w,const LifeDocuments& docs){
   for(auto& o:objectives){fields(o,{"text","condition"});text(o.at("text"));validate_condition(o.at("condition"));}
  }
  for(auto& [id,s]:records("panels")){
-  fields(s,{"id","name","rows"},{"visible_if"});text(s.at("name"));
+  fields(s,{"id","name","rows"},{"visible_if","controls"});text(s.at("name"));
   if(auto p=s.get("visible_if"))validate_condition(*p);
-  auto& rows=bounded_array(s.at("rows"),12);if(rows.empty())throw Error("empty panel");
+  auto& rows=bounded_array(s.at("rows"),12);
+  auto controls=s.get("controls");if(rows.empty()&&(!controls||controls->as<Json::Array>().empty()))throw Error("empty panel");
+  std::set<std::string> ids;
+  if(controls)for(auto& c:bounded_array(*controls,8)){
+   fields(c,{"id","label","kind","script"},{"min","max","options","max_length","enabled_if"});auto cid=str(c.at("id"));require_id(cid);
+   if(!ids.insert(cid).second)throw Error("duplicate panel control");
+   text(c.at("label"));auto kind=str(c.at("kind"));
+   if(kind=="button"){if(c.get("min")||c.get("max")||c.get("options")||c.get("max_length"))throw Error("button input fields");}
+   else if(kind=="int"){if(c.get("options")||c.get("max_length"))throw Error("integer input fields");num(c.at("max"),num(c.at("min")),lim);}
+   else if(kind=="select"){if(c.get("min")||c.get("max")||c.get("max_length"))throw Error("select input fields");std::set<std::string> opts;for(auto& o:bounded_array(c.at("options"),16)){text(o,128);if(!opts.insert(str(o)).second)throw Error("duplicate select option");}if(opts.empty())throw Error("empty select");}
+   else if(kind=="text"){if(c.get("min")||c.get("max")||c.get("options"))throw Error("text input fields");num(c.at("max_length"),1,256);}
+   else throw Error("panel control kind");
+   if(auto p=c.get("enabled_if"))validate_condition(*p);
+   programs_.emplace(program_key(id,"control."+cid),script::Program(str(c.at("script"))));
+  }
   for(auto& r:rows){
    text(r.at("label"));auto kind=str(r.at("kind"));
    if(kind=="text"){fields(r,{"label","kind","value"});text(r.at("value"),1024);}

@@ -66,7 +66,11 @@ Json Tags::describe(std::string_view entity)const{
   Json::Array grants;
   for(auto& [source,expires]:sources){
    if(grants.size()>=16)break;
-   grants.emplace_back(Json::Object{{"source",Json(source)},{"expires",expires?Json(*expires):Json()}});
+   Json::Object grant;
+   grant.emplace("source",Json(source));
+   if(expires)grant.emplace("expires",Json(*expires));
+   else grant.emplace("expires",Json());
+   grants.emplace_back(std::move(grant));
   }
   out.emplace_back(Json::Object{{"tag",Json(tag)},{"grants",Json(std::move(grants))},{"source_count",Json(static_cast<std::int64_t>(sources.size()))}});
  }

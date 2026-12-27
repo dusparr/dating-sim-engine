@@ -29,6 +29,7 @@ LifeGame::LifeGame(const ProfileContent& p,std::string_view start_id,std::int64_
  auto& s=content_->record("starts",start_id);player=str(s.at("player"));
  world.positions[player]=str(s.at("location"));world.advance(num(s.at("tick"),0,lim),{player});
  if(!can_enter(str(s.at("location"))))throw Error("ineligible starting location");
+ for(auto& [id,s]:content_->records("relationship_seeds"))set_relation(str(s.at("actor")),str(s.at("target")),str(s.at("dimension")),num(s.at("value")));
  update_quests();
 }
 void LifeGame::append_trace(Trace t){
@@ -351,6 +352,66 @@ Json LifeGame::diagnostics(std::string_view entity)const{
  require_id(entity);auto metadata=world.data.tags.describe(entity);
  return Json(Json::Object{{"entity",Json(std::string(entity))},{"owner",Json(world.data.owner_of(entity))},{"tag_info",std::move(metadata)},{"scenario",Json(start_id_)},{"state",snapshot()}});
 }
+void LifeGame::panel_action(const Json& command,Fuel& fuel){
+ fields(command,{"op","panel","control"},{"input"});if(busy())throw Error("panel controls unavailable during activity");
+ auto id=str(command.at("panel")),cid=str(command.at("control"));auto& panel=content_->record("panels",id);
+ if(panel.get("visible_if")&&!condition(panel.at("visible_if")))throw Error("panel not visible");
+ auto controls=panel.get("controls");if(!controls)throw Error("no panel controls");
+ for(auto& c:controls->as<Json::Array>())if(str(c.at("id"))==cid){
+  if(c.get("enabled_if")&&!condition(c.at("enabled_if")))throw Error("panel control disabled");
+  auto kind=str(c.at("kind"));auto input=command.get("input");Value value(false);
+  if(kind=="button"){if(input)throw Error("unexpected panel input");}
+  else {
+   if(!input)throw Error("missing panel input");
+   if(kind=="int")value=Value(num(*input,num(c.at("min")),num(c.at("max"))));
+   else if(kind=="select"){auto& options=c.at("options").as<Json::Array>();if(std::find(options.begin(),options.end(),*input)==options.end())throw Error("invalid panel selection");value=Value(str(*input));}
+   else {auto& v=str(*input);if(script::unicode_length(v)>static_cast<std::size_t>(num(c.at("max_length"))))throw Error("panel input length");value=Value(v);}
+  }
+  script::ScriptContext ctx{{"player",Value(player)},{"panel",Value(id)},{"control",Value(cid)},{"input",value}};
+  world.state=content_->program(get_key(id,"control."+cid)).run(world.state,fuel,[&](auto k){return world.data.can_write_state(k);},&world.data.tags,ctx);
+  // Raw player text is not propagated to world rule traces.
+  ctx.erase("input");append_trace(world.dispatch("panel.action",std::move(ctx)));return;
+ }
+ throw Error("unknown panel control");
+}
+void LifeGame::encounters(std::string_view op,std::int64_t previous_tick,Fuel& fuel){
+ if(content_->records("encounters").empty())return;
+ std::size_t remaining=8192,fired=0;
+ for(auto& [id,s]:content_->records("encounters")){
+  if(fired>=8||remaining==0)break;
+  auto trigger=str(s.at("trigger"));bool conversation=trigger=="conversation";
+  if(conversation?(!session_||!session_->node||!world.active.contains(session_->id)||(op!="start"&&op!="choose")):tick()<=previous_tick)continue;
+  auto due=encounter_due_.find(id);if(due!=encounter_due_.end()&&tick()<due->second)continue;
+  auto selector=read_selector(s.at("location"));auto actor_tags=tag_list(s.at("actor_tags")),target_tags=tag_list(s.at("target_tags"));
+  bool matched=false;auto positions=world.positions;
+  for(auto& [actor,loc]:positions){
+   if(remaining==0||matched)break;
+   if(!loc||world.busy(actor)||!world.data.tags.matches(actor,{actor_tags,{},{},false})||(selector.location&&selector.location!=loc)||!world.data.tags.matches(*loc,selector.query))continue;
+   if(conversation&&(actor==player||actor==session_->partner||loc!=location()))continue;
+   for(auto& [target,target_loc]:positions){
+    if(remaining==0)break;
+    --remaining;
+    if(actor==target||target_loc!=loc||!world.data.tags.matches(target,{target_tags,{},{},false}))continue;
+    if(conversation?(target!=player&&target!=session_->partner):world.busy(target))continue;
+    script::ScriptContext ctx{{"player",Value(player)},{"actor",Value(actor)},{"target",Value(target)},{"location",Value(*loc)},{"encounter",Value(id)},{"relationship",Value(relation_entity(actor,target))}};
+    if(conversation){ctx.emplace("activity",Value(session_->id));ctx.emplace("partner",Value(session_->partner));}
+    if(auto c=s.get("condition");c&&!evaluate_condition(*c,world.data.tags,world.state,condition_context(ctx)))continue;
+    encounter_due_[id]=tick()+num(s.at("cooldown"));++fired;matched=true;
+    for(auto& e:s.at("relationship_effects").as<Json::Array>()){
+     auto d=str(e.at("id"));auto old=relation(actor,target,d),v=set_relation(actor,target,d,old+num(e.at("delta")));
+     if(v!=old){auto rctx=ctx;rctx.emplace("dimension",Value(d));rctx.emplace("entity",Value(relation_entity(actor,target)));append_trace(world.dispatch("relationship.changed",std::move(rctx)));}
+    }
+    if(s.get("script"))world.state=content_->program(get_key(id,"encounter")).run(world.state,fuel,[&](auto k){return world.data.can_write_state(k);},&world.data.tags,ctx);
+    append_trace(world.dispatch("encounter.occurred",ctx));
+    if(encounter_log_.size()>=32)encounter_log_.erase(encounter_log_.begin());
+    encounter_log_.emplace_back(Json::Object{{"id",Json(id)},{"name",s.at("name")},{"actor",Json(actor)},{"target",Json(target)},{"location",Json(*loc)},{"tick",Json(tick())}});
+    // Rules may interrupt or cancel the player session. Do not retain a stale handle.
+    if(session_&&!world.active.contains(session_->id)&&!world.suspended.contains(session_->id))session_.reset();
+    break;
+   }
+  }
+ }
+}
 Json LifeGame::player_view()const{
  std::map<std::string,const Json*,std::less<>> presentation;
  for(auto& [id,row]:content_->records("presentation"))presentation.emplace(str(row.at("entity")),&row);
@@ -437,9 +498,22 @@ Json LifeGame::player_view()const{
    else v=Json(item_count(player,str(r.at("id"))));
    rows.emplace_back(Json::Object{{"label",r.at("label")},{"value",std::move(v)}});
   }
-  panels.emplace_back(Json::Object{{"id",Json(id)},{"name",p.at("name")},{"rows",Json(std::move(rows))}});
+  Json::Array controls;
+  if(auto cs=p.get("controls"))for(auto& c:cs->as<Json::Array>()){
+   auto view=c.as<Json::Object>();view.erase("script");view.erase("enabled_if");view.emplace("enabled",Json(!busy()&&(!c.get("enabled_if")||condition(c.at("enabled_if")))));controls.emplace_back(std::move(view));
+  }
+  Json::Object entry{{"id",Json(id)},{"name",p.at("name")},{"rows",Json(std::move(rows))}};
+  if(p.get("controls"))entry.emplace("controls",Json(std::move(controls)));
+  panels.emplace_back(std::move(entry));
  }
- return Json(Json::Object{{"history",Json(std::move(history))},{"quests",Json(std::move(quests))},{"panels",Json(std::move(panels))},{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"ambience",Json(image(current,"ambience"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"contacts",Json(std::move(contacts))},{"destinations",Json(std::move(destinations))},{"appointments",Json(std::move(appointments))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
+ Json::Array network,events=encounter_log_;
+ for(auto& [key,v]:relations_){
+  auto& [actor,target,dimension]=key;if(network.size()>=128)break;
+  auto& spec=content_->record("relationships",dimension);
+  network.emplace_back(Json::Object{{"actor",Json(actor)},{"target",Json(target)},{"actor_name",Json(name(actor))},{"target_name",Json(name(target))},{"dimension",Json(dimension)},{"name",spec.at("name")},{"value",Json(v)},{"entity",Json(relation_entity(actor,target))}});
+ }
+ for(auto& event:events){auto row=event.as<Json::Object>();row.emplace("actor_name",Json(name(str(row.at("actor")))));row.emplace("target_name",Json(name(str(row.at("target")))));row.emplace("location_name",Json(name(str(row.at("location")))));event=Json(std::move(row));}
+ return Json(Json::Object{{"network",Json(std::move(network))},{"encounters",Json(std::move(events))},{"history",Json(std::move(history))},{"quests",Json(std::move(quests))},{"panels",Json(std::move(panels))},{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"ambience",Json(image(current,"ambience"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"contacts",Json(std::move(contacts))},{"destinations",Json(std::move(destinations))},{"appointments",Json(std::move(appointments))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
 }
 void LifeGame::execute(const Json& c,Fuel& fuel){
  auto op=str(c.at("op"));
@@ -449,6 +523,7 @@ void LifeGame::execute(const Json& c,Fuel& fuel){
  else if(op=="start"){fields(c,{"op","activity","partner"});start(str(c.at("activity")),str(c.at("partner")),fuel);}
  else if(op=="choose"){fields(c,{"op","choice"});choose(str(c.at("choice")),fuel);}
  else if(op=="resolve"){fields(c,{"op"});resolve();}
+ else if(op=="panel")panel_action(c,fuel);
  else throw Error("unknown game command");
 }
 void LifeGame::enable_vault(const Json::Object& data){
@@ -467,6 +542,7 @@ const Trace& LifeGame::command(const Json& c){
    w.history_line("choice",player,caption);
   }
   w.execute(c,fuel);
+  w.encounters(op,tick(),fuel);
   if(w.session_&&(op=="start"||op=="choose"))w.history_line("line",w.session_->partner,w.dialogue_text());
   w.update_quests();
  }catch(const std::exception& e){

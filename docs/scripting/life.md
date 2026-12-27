@@ -42,7 +42,7 @@ Install the reference game in the desktop menu, use Harbor Station -> Seabrook C
 See [life_api.md](life_api.md) for capability names, lifecycle and permission rules, pure exported functions, deterministic RNG, and the custom turn-based minigame schema. The reference includes Festival ring toss at Seabrook College and a transferable festival token reward. The GUI uses bounded native widgets, not mod-authored UI code. See the declarative panels below.
 
 
-## Quest journal and read-only panels
+## Quest journal and declarative panels
 
 Optional life.json groups `quests` and `panels` are validated before activation.
 At most 64 records of each kind per profile; IDs must belong to their mod and
@@ -82,16 +82,128 @@ occurs on initialization and after each successful game command, not between
 individual script statements. Use existing gameplay effects to set objective
 state; quest completion does not run scripts or grant rewards by itself.
 
-A panel has 1–12 read-only rows. Optional `visible_if` is evaluated dynamically.
+A panel without controls has 1–12 read-only rows. Optional `visible_if` is evaluated dynamically.
 Row kinds: text (value, up to 1024 characters), state (key, loaded namespace,
 missing means 0), stat (id, player's typed stat), item (id, player's item
-count). Labels and names are plain text. Unknown fields, unrecognized row
-kinds, actions, custom HTML, native widgets or executable snippets are rejected.
+count). Labels and names are plain text. Unknown fields, unrecognized
+row kinds, custom HTML, native widgets or executable snippets are rejected. Optional controls are described below.
 
 The host records up to 64 recent dialogue/minigame lines and player selections,
 including conversation loops. Quests and history are reconstructed from the
 existing v2 save journal; failed commands never change them. Empty new groups
 do not alter fingerprints of existing v2 saves. The Python reference exposes
-the same read-only journal data via Game.journal_view(); the Godot frontend
+the same journal and panel display data via Game.journal_view(); the Godot frontend
 displays it. The Python reference desktop has not been extended with these
 new views.
+
+## Interactive panel controls
+
+A panel may now include up to eight `controls` in addition to its read-only
+rows (0–12 rows, at least one row or control is required). Each control has
+a unique local id, label, kind, and **base Safe Script** source. The host
+renders a fixed button/input/selector, never executable UI markup. The
+script runs only when the player submits the control and is not busy;
+the native host rechecks visibility, enabled_if, and the exact input type
+and bounds, independently of the frontend.
+
+```json
+{
+  "panels": [{
+    "id": "author.club.panel",
+    "name": "Club organizer",
+    "rows": [{"label":"Priority","kind":"state","key":"author.club.priority"}],
+    "controls": [
+      {
+        "id":"priority","label":"Set priority","kind":"int","min":0,"max":5,
+        "script":"set_state('author.club.priority', context('input'))"
+      },
+      {
+        "id":"practice","label":"Practice","kind":"button",
+        "enabled_if":{"op":"state_ge","key":"author.club.priority","value":1},
+        "script":"add_state('author.club.practice', 1)"
+      }
+    ]
+  }]
+}
+```
+
+Other control kinds: `select` with 1–16 distinct nonempty string options
+(up to 128 characters each), `text` with max_length 1–256; `button`
+takes no input, `int` requires inclusive min and max within ±1e9. Extra
+input fields are rejected. Optional enabled_if uses the existing condition
+grammar with `$player`. Script context contains player, panel, control,
+and input (False for button). No life-session capabilities, raw filesystem,
+network, executable launching, or dynamic evaluation are exposed. Existing
+integer state and tag-query operations have the same validated permissions.
+A successful control dispatches `panel.action` (player/panel/control; raw
+input is omitted from rule context). The command is journaled for replay,
+so do not put passwords or private data in the text inputs.
+
+## Directed relationship networks
+
+Relationship dimensions already support arbitrary character-to-character
+values. Optional `relationship_seeds` initialize explicit directed edges
+before the first command, e.g.:
+
+```json
+{
+  "relationship_seeds": [
+    {"id":"author.club.friendship","actor":"sample.guest.mira","target":"sample.people.alma","dimension":"sample.social.affection","value":8}
+  ]
+}
+```
+
+References must exist in the selected profile; the value must fit the
+dimension's bounds, self-edges are denied, and multiple seeds for the same
+actor/target/dimension triple fail activation. The reverse edge is independent.
+Initial threshold tags are derived using the existing relationship tag store.
+The Godot relationship network displays up to 128 explicitly recorded directed
+edges; other edges remain available to the underlying game APIs. The viewer
+is intentionally cross-mod and can expose unknown NPC relationships.
+
+## Dynamic encounters
+
+The `encounters` group adds bounded, deterministic, cross-mod event
+selection. See examples/life/systems for a complete five-mod demo.
+
+```json
+{
+  "encounters": [{
+    "id":"author.club.archive_chat",
+    "name":"Archivist and student exchange notes",
+    "trigger":"time",
+    "location":{"all_tags":["SCHOOL"]},
+    "actor_tags":["ARCHIVIST"],
+    "target_tags":["STUDENT"],
+    "cooldown":60,
+    "relationship_effects":[{"id":"sample.social.affection","delta":3}],
+    "script":"add_state('author.club.meetings', 1)"
+  }]
+}
+```
+
+- time: evaluate after successful commands that advanced game time, using
+  final character placement (not every intermediate minute). Both characters
+  must be idle, distinct, and co-located.
+- conversation: after a start or choice with an active dialogue, a nearby
+  idle third-party actor can target the player or current partner.
+- location: normal location selector, matching location tags/ID; actor_tags
+  and target_tags are nonempty all-tag lists.
+- cooldown: 1–10,080 game minutes per encounter definition, not per pair.
+  At most eight matched encounters per command, 64 definitions per profile,
+  and 8,192 target candidate checks per command. In sorted ID order, the
+  first eligible pair per definition is selected; no random sampling yet.
+- Optional condition uses player, actor, target, location, encounter and
+  relationship bindings (also activity and partner in conversation encounters).
+- relationship_effects (0–4 distinct dimensions) add a signed delta to the
+  actor→target edge with the usual saturation/tag behavior.
+- Optional script is bounded **base Safe Script** using the same context.
+  Successful encounters dispatch relationship.changed as appropriate and
+  encounter.occurred with the matching pair/context. World rules can use
+  this event to grant ANGRY or interrupt/suspend a conversation; normal
+  arbitration and cascade limits apply.
+
+Failed actions roll back encounter effects, cooldowns and journal changes.
+The last 32 encounters are available in the native player's view, and the
+initial seeds, cooldown and histories are reconstructed by deterministic
+v2 replay. New empty groups do not change pre-existing v2 fingerprints.

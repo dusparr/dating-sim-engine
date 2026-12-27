@@ -7,7 +7,7 @@ from tools.conditions import validate_condition
 from tools.world_loader import safe_name
 from tools.safe_script import validate_script,validate_export,atom,name
 
-GROUPS=("stats","relationships","routes","activities","presentation","starts","dialogues","items","exports","minigames","quests","panels")
+GROUPS=("stats","relationships","routes","activities","presentation","starts","dialogues","items","exports","minigames","quests","panels","relationship_seeds","encounters")
 def fields(obj,keys,optional=()):
     if not isinstance(obj,dict) or not set(keys)<=set(obj) or not set(obj)<=set(keys)|set(optional):
         raise ValueError("record fields")
@@ -67,10 +67,33 @@ def read_content(world,documents):
         text(item["name"]);number(item["max_stack"],1,10**9)
         for tag in group(item["tags"],64):tag_name(tag)
         if "description" in item:text(item["description"],4096)
+    seeds=set()
+    for row in records["relationship_seeds"].values():
+        fields(row,("id","actor","target","dimension","value"))
+        a,b,d=row["actor"],row["target"],row["dimension"]
+        if a==b or a not in world.characters or b not in world.characters or d not in rels or (a,b,d) in seeds:raise ValueError("relationship seed references or duplicate")
+        seeds.add((a,b,d));number(row["value"],rels[d]["min"],rels[d]["max"])
+    if len(records["encounters"])>64:raise ValueError("encounter count budget")
+    for row in records["encounters"].values():
+        fields(row,("id","name","trigger","location","actor_tags","target_tags","cooldown","relationship_effects"),("condition","script"))
+        text(row["name"]);validate_selector(row["location"])
+        if row["trigger"] not in ("time","conversation"):raise ValueError("encounter trigger")
+        for key in ("actor_tags","target_tags"):
+            tags=group(row[key],64)
+            if not tags:raise ValueError("encounter requires character tags")
+            for tag in tags:tag_name(tag)
+        number(row["cooldown"],1,10080)
+        dims=set()
+        for e in group(row["relationship_effects"],4):
+            fields(e,("id","delta"));d=e["id"]
+            if d not in rels or d in dims:raise ValueError("encounter dimension")
+            dims.add(d);number(e["delta"],-10**9,10**9)
+        if "condition" in row:validate_condition(row["condition"])
+        if "script" in row:validate_script(row["script"])
     for kind in ("quests","panels"):
         if len(records[kind])>64:raise ValueError("journal/panel count budget")
         for row in records[kind].values():
-            fields(row,("id","name","description","objectives") if kind=="quests" else ("id","name","rows"),("visible_if",))
+            fields(row,("id","name","description","objectives") if kind=="quests" else ("id","name","rows"),("visible_if",) if kind=="quests" else ("visible_if","controls"))
             text(row["name"])
             if "visible_if" in row:validate_condition(row["visible_if"])
             if kind=="quests":
@@ -81,7 +104,23 @@ def read_content(world,documents):
                     fields(obj,("text","condition"));text(obj["text"]);validate_condition(obj["condition"])
             else:
                 rows=group(row["rows"],12)
-                if not rows:raise ValueError("empty panel")
+                controls=group(row.get("controls",[]),8)
+                if not rows and not controls:raise ValueError("empty panel")
+                ids=set()
+                for c in controls:
+                    k=c["kind"];extra={"button":(),"int":("min","max"),"select":("options",),"text":("max_length",)}
+                    if k not in extra:raise ValueError("control kind")
+                    fields(c,("id","label","kind","script")+extra[k],("enabled_if",))
+                    identifier(c["id"]);text(c["label"])
+                    if c["id"] in ids:raise ValueError("duplicate control")
+                    ids.add(c["id"])
+                    if k=="int":number(c["max"],number(c["min"],-10**9,10**9),10**9)
+                    elif k=="select":
+                        options=group(c["options"],16)
+                        if not options or len(set(map(lambda v:text(v,128),options)))!=len(options):raise ValueError("control options")
+                    elif k=="text":number(c["max_length"],1,256)
+                    if "enabled_if" in c:validate_condition(c["enabled_if"])
+                    validate_script(c["script"])
                 for r in rows:
                     text(r["label"])
                     k=r["kind"]

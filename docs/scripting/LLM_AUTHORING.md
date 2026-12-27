@@ -41,12 +41,30 @@ when testing an actually playable scenario.
 Use the `quests` and `panels` arrays in life.json (see life.md and
 life.schema.json). Define conditions only with the documented tag and
 integer-state predicates; use `$player` or literal entity IDs. Quest reveal
-and objective completion latch after successful commands. Panels are
-display-only, with text/state/stat/item rows. Do not invent commands, widget
-code, reward hooks, or HTML. Any actual gameplay effects remain in validated
+and objective completion latch after successful commands. Panels have text/state/stat/item rows and optional validated controls described below. Do not invent commands, widget code, reward hooks, or HTML. Any actual gameplay effects remain in validated
 activities, dialogue choices or world rules. Generate initial and completed
 state cases, a failing condition, and a save/replay test.
 
 For a starter package use `python -m tools.mod_wizard --gui` (trusted local
 authoring tool, not mod code). It creates manifest.json, world.json and life.json
 in a new directory; then run the native author check with all dependencies.
+
+
+## Interactive panels, relationships, and encounters
+
+Use only the `controls`, `relationship_seeds`, and `encounters` contracts
+in life.md and life.schema.json. Panel controls support button, int, select,
+and text; base Safe Script can read `context('input')`, mutate validated
+integer state, and check tags. Do not assume activity/minigame capabilities
+or grant external storage through panels. Use real directed character IDs
+and existing dimension IDs for relationship seeds. Duplicate seeds fail.
+Encounters are evaluated at command boundaries, use explicit actor/target
+and location tags, have a bounded game-minute cooldown, and may update
+directed relationships or dispatch a rule-driven interruption. Never invent
+continuous background threads or unbounded time-step simulation.
+
+Use `python -m tools.conversation_editor` for a trusted visual graph editor,
+or pass a life JSON document to open it. The graph shows fallback and
+conditional links including cycles. The editor validates changes and saves
+a new copy; run the full profile author check to validate referenced state
+namespaces, dependencies and activity hooks. Guided relationship effects can be attached to activities in the same opened document; for separate include files or other typed life effects, edit the appropriate activity record.

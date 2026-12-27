@@ -197,3 +197,40 @@ live HTTPS retrieval was not exercised here. Actual Windows build, launcher,
 desktop visuals and fully isolated untrusted decoding remain manual/future
 verification tasks. Local SQLite testing used temporary ABI declarations
 as before. No runners, Actions, binary releases or artifacts.
+
+## Integrated systems and local optimized regression
+
+The local Linux direct-compiler build used C++20, GCC 14 strict
+`-Wall -Wextra -Wpedantic -Werror -g -O1`, the locally available SQLite3
+header/runtime, OpenSSL, curl and zlib, and Godot 4.8 headless. No runners,
+remote downloads, binary uploads or artifacts were used.
+
+- 110 existing Python unit tests passed.
+- Complete native suite passed: 97 core assertions, 102 gameplay assertions,
+  161 manager assertions, 11 authorized-save host assertions, 30 registry
+  assertions, 196 session/vault/decoder/mutation assertions, 133 alpha
+  assertions and 49 authoring checks.
+- 136 new systems checks passed in the optimized suite, including panel
+  validation and native/Python parity, NPC relationship seeds and tags,
+  time/conversation encounters, interruption and resume, campaign collision
+  rejection, rotating autosaves, quicksave, rollback backup, and denial of
+  vault-enabled rollback. The subsequent targeted graph-editor guided
+  relationship-effect check brought this suite to 137 checks.
+- 52 script parity cases, 32 paired rejection cases, 3 pure export tests,
+  10 full gameplay replays (61 complete matched snapshots), 20 bidirectional
+  v2 restores, 3 tampered/unauthorized save rejections, 66 scheduling/profile
+  parity snapshots and 14 malformed packs passed. The previous binary's
+  actual v2 save restored with an identical state in the new host.
+- Both Godot gameplay smoke tests passed, including a live mod-defined integer
+  input, control button and named quicksave, and the decoded cache smoke
+  passed separately. 100 selected packages validated in the full suite
+  (0.026 seconds semantic preview in this run); 100 native live-session
+  actions with JSON IPC took 0.019 seconds. These are local fixture results,
+  not end-user performance guarantees.
+
+The first optimized build raised a GCC variant-temporary warning in tag
+diagnostics, which was resolved without disabling strict warnings. Full
+regression then passed. Windows/CMake execution, Windows batch execution,
+and the visual Tkinter editor on a graphical desktop remain unverified.
+The graph editor document-model tests ran headlessly. The full native target
+is not claimed to be a fully hardened OS sandbox.

@@ -62,7 +62,8 @@ public:
  // Explicit trusted-host save slots; preserve the original compiled profile.
  // Import is inert v2 JSON, verified by replay before publishing.
  std::vector<SaveSlot> saves() const;
- SaveSlot save_game(std::string_view slot,std::string_view profile,const LifeGame&);
+ SaveSlot save_game(std::string_view slot,std::string_view profile,const LifeGame&,bool require_new=false);
+ LifeGame rewind_game(std::string_view profile,const LifeGame&,std::size_t keep)const;
  SaveSlot import_save(std::string_view slot,std::string_view profile,std::string_view bytes);
  Json migration_preview(std::string_view source)const;
  SaveSlot migrate_save(std::string_view source,std::string_view destination,std::string_view token);

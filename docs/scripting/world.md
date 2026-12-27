@@ -33,3 +33,16 @@ From engine root, run `python -m tools.world_demo`. The original-character fixtu
 ## Limits
 
 The life host supports local package activation and directed relationship entities. No remote installation in the GUI, semantic compilation, arbitrary custom entity classes or production C++ integration. Host data, package identity, and pack cache must be trusted and stable; untrusted media decoding remains out of scope. JSON Schema describes structural syntax; semantic validation, budgets, namespacing, references and permissions remain runtime checks. Python classes and files are not part of the mod language; the restricted Python-shaped script grammar is documented separately.
+
+
+## Life-host events from declarative systems
+
+The life host additionally dispatches `panel.action` after a successful
+interactive panel control (player, panel, control; no raw input in trace)
+and `encounter.occurred` after a matched dynamic encounter (player, actor,
+target, location, encounter, relationship; activity and partner for active
+conversation encounters). These event IDs are available to ordinary world
+rules with the existing conditions, Safe Script and effect grammar.
+`relationship.changed` is also emitted when an encounter changes a directed
+dimension; it adds dimension and entity (relationship entity ID).
+See life.md for bounds, cooldowns, eligibility and replay semantics.

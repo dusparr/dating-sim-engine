@@ -1,0 +1,20 @@
+{
+  "locations": [],
+  "characters": [],
+  "rules": [
+    {
+      "id": "sample.systems.interrupt",
+      "trigger": "encounter.occurred",
+      "priority": 30,
+      "scope": "context",
+      "condition": {"op":"all","conditions":[
+        {"op":"tags","entity":"$actor","all_tags":["ARCHIVIST"]},
+        {"op":"tags","entity":"$target","all_tags":["PLAYER"]}
+      ]},
+      "effects": [
+        {"op":"grant_tag","entity":"$actor","tag":"ANGRY","duration":60},
+        {"op":"interrupt","actor":"$actor","target":"$target","activity":"$activity","kind":"social.disagreement","policy":"suspend"}
+      ]
+    }
+  ]
+}

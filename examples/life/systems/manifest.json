@@ -1,0 +1,8 @@
+{
+  "id": "sample.systems",
+  "version": "1.0.0",
+  "engine": ">=0.1.0 <1.0.0",
+  "dependencies": [{"id":"sample.guest","constraint":"1.0.0"}],
+  "conflicts": [],
+  "provides": []
+}

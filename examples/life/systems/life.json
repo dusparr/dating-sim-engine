@@ -1,0 +1,159 @@
+{
+  "relationship_seeds": [
+    {
+      "id": "sample.systems.mira_alma",
+      "actor": "sample.guest.mira",
+      "target": "sample.people.alma",
+      "dimension": "sample.social.affection",
+      "value": 8
+    },
+    {
+      "id": "sample.systems.alma_mira",
+      "actor": "sample.people.alma",
+      "target": "sample.guest.mira",
+      "dimension": "sample.social.affection",
+      "value": 15
+    },
+    {
+      "id": "sample.systems.mira_rivalry",
+      "actor": "sample.guest.mira",
+      "target": "sample.people.alma",
+      "dimension": "sample.systems.rivalry",
+      "value": 35
+    }
+  ],
+  "encounters": [
+    {
+      "id": "sample.systems.archive_chat",
+      "name": "Archivist and student exchange notes",
+      "trigger": "time",
+      "location": {
+        "all_tags": [
+          "SCHOOL"
+        ]
+      },
+      "actor_tags": [
+        "ARCHIVIST"
+      ],
+      "target_tags": [
+        "STUDENT"
+      ],
+      "cooldown": 60,
+      "relationship_effects": [
+        {
+          "id": "sample.social.affection",
+          "delta": 3
+        },
+        {
+          "id": "sample.systems.rivalry",
+          "delta": -3
+        }
+      ],
+      "script": "add_state('sample.systems.archive_chats', 1)"
+    },
+    {
+      "id": "sample.systems.disagreement",
+      "name": "Mira interrupts your conversation",
+      "trigger": "conversation",
+      "location": {
+        "all_tags": [
+          "SCHOOL"
+        ]
+      },
+      "actor_tags": [
+        "ARCHIVIST"
+      ],
+      "target_tags": [
+        "PLAYER"
+      ],
+      "cooldown": 120,
+      "relationship_effects": [
+        {
+          "id": "sample.social.affection",
+          "delta": -2
+        }
+      ],
+      "condition": {
+        "op": "state_ge",
+        "key": "sample.systems.notice",
+        "value": 1
+      }
+    }
+  ],
+  "panels": [
+    {
+      "id": "sample.systems.club_board",
+      "name": "Archive club",
+      "rows": [
+        {
+          "label": "Archive conversations",
+          "kind": "state",
+          "key": "sample.systems.archive_chats"
+        },
+        {
+          "label": "Notice level",
+          "kind": "state",
+          "key": "sample.systems.notice"
+        },
+        {
+          "label": "Notes length",
+          "kind": "state",
+          "key": "sample.systems.notes"
+        }
+      ],
+      "controls": [
+        {
+          "id": "notice",
+          "label": "Set notice level",
+          "kind": "int",
+          "min": 0,
+          "max": 5,
+          "script": "set_state('sample.systems.notice', context('input'))"
+        },
+        {
+          "id": "preference",
+          "label": "Choose club focus",
+          "kind": "select",
+          "options": [
+            "Study",
+            "Tea"
+          ],
+          "script": "if context('input') == 'Tea':\n    set_state('sample.systems.focus', 1)\nelse:\n    set_state('sample.systems.focus', 0)"
+        },
+        {
+          "id": "notes",
+          "label": "Record notes length",
+          "kind": "text",
+          "max_length": 32,
+          "script": "set_state('sample.systems.notes', len(context('input')))"
+        },
+        {
+          "id": "practice",
+          "label": "Practice cataloguing",
+          "kind": "button",
+          "enabled_if": {
+            "op": "state_ge",
+            "key": "sample.systems.notice",
+            "value": 1
+          },
+          "script": "add_state('sample.systems.practice', 1)"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "sample.systems.rivalry",
+      "name": "Rivalry",
+      "min": 0,
+      "max": 100,
+      "default": 0,
+      "tags": [
+        {
+          "min": 30,
+          "tag": "RIVAL"
+        }
+      ]
+    }
+  ]
+}
