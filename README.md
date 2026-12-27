@@ -9,6 +9,45 @@ Development policy: no runners (hosted or self-hosted), Actions workflows, artif
 Security: no executable mod scripts, native plugins, raw filesystem/network access, or engine resource loading from mods. Validate archives and metadata before activation; isolate decoding and enforce budgets. No guarantee against parser vulnerabilities.
 
 
+## Quick start on Windows
+
+Clone or download this repository, install CMake 3.20+, Visual Studio C++
+build tools, Godot 4 and local development packages for OpenSSL, SQLite3,
+libcurl and zlib. No Python is required to build and play; Python is required
+for the authoring wizard and extended validation.
+
+Double-click **BuildAndRun.bat** in the repository root, or run it from a
+Developer Command Prompt:
+
+```bat
+BuildAndRun.bat
+BuildAndRun.bat -Godot "C:\Godot\Godot.exe"
+BuildAndRun.bat -NoLaunch
+BuildAndRun.bat -Config Debug -Validate -Godot "C:\Godot\Godot.exe"
+```
+
+The launcher always configures and incrementally builds the local sources
+(default Release), then opens the Godot project with the native manager and
+decoder. For a preinstalled vcpkg toolchain, set `VCPKG_ROOT` or pass
+`-ToolchainFile "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"`.
+The launcher uses classic local packages without installing dependencies
+automatically. Set `GODOT_EXE` to a full Godot executable path if not on PATH;
+set `DATING_NO_PAUSE=1` to suppress the batch failure pause in scripts.
+The Windows launcher invokes only the trusted repository PowerShell script
+with a process-local execution policy override; it does not change system
+policy.
+
+For manual CMake builds:
+
+```bat
+cmake -S . -B build
+cmake --build build --config Release --target dating_player
+```
+
+The `dating_player` target builds both `dating_manager.exe` and
+`dating_decode.exe`; the frontend uses these trusted sibling executables.
+See [native build instructions](docs/native-port.md) for dependency setup.
+
 ## Native C++20 gameplay candidate
 
 The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. A Windows handle-relative vault backend is implemented; Windows compilation and runtime security checks still need to be executed. The native local mod manager now supports SQLite indexing, mod installation, streamed author-directory packing, profile compilation/reuse and transactional activation. Managed save slots retain their original compiled-profile identity, including after switching mods. See [native mod library](docs/native-manager.md). The native host also supports pinned GitHub download plans, named loadouts and cache maintenance. The Godot desktop prototype provides a graphical mod library and visual novel screen. Nexus/LoversLab use browser-authorized import. See [frontend and debugging guide](docs/native-frontend.md). See [native migration and local build instructions](docs/native-port.md).

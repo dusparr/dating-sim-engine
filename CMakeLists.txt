@@ -31,6 +31,10 @@ if(WIN32)
 endif()
 add_executable(dating_manager src/native_manager.cpp)
 target_link_libraries(dating_manager PRIVATE dating_management)
+
+# Build just the two trusted executables required by the Godot player.
+# Tests and standalone tooling remain available through the normal build.
+add_custom_target(dating_player DEPENDS dating_manager dating_decode)
 add_executable(native_registry_host_test tests/native_registry_host.cpp)
 target_link_libraries(native_registry_host_test PRIVATE dating_management)
 add_executable(native_save_host_test tests/native_save_host.cpp)

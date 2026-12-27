@@ -1,7 +1,7 @@
 # Local-only player/developer launcher. No dependency downloads, workflows or uploads.
 [CmdletBinding()]
 param(
-    [string]$Godot = "godot",
+    [string]$Godot = $(if ($env:GODOT_EXE) { $env:GODOT_EXE } else { "godot" }),
     [string]$BuildDir = "build",
     [ValidateSet("Debug","Release","RelWithDebInfo","MinSizeRel")]
     [string]$Config = "Release",
@@ -29,8 +29,21 @@ function Find-Output([string]$Name) {
 }
 Push-Location $Repo
 try {
+    if (!(Get-Command cmake -CommandType Application -ErrorAction SilentlyContinue)) {
+        throw "CMake 3.20+ is required. Install it and open a new terminal."
+    }
+    if (!$ToolchainFile -and $env:VCPKG_ROOT) {
+        $LocalToolchain = Join-Path $env:VCPKG_ROOT "scripts\buildsystems\vcpkg.cmake"
+        if (Test-Path -LiteralPath $LocalToolchain -PathType Leaf) { $ToolchainFile = $LocalToolchain }
+    }
     $GodotExe = $null
-    if (!$NoLaunch -or $Validate) { $GodotExe = (Get-Command $Godot -CommandType Application -ErrorAction Stop).Source }
+    if (!$NoLaunch -or $Validate) {
+        $GodotCommand = Get-Command $Godot -CommandType Application -ErrorAction SilentlyContinue
+        if (!$GodotCommand) {
+            throw "Godot 4 executable not found. Use -Godot C:\path\Godot.exe, set GODOT_EXE, or use -NoLaunch to build only."
+        }
+        $GodotExe = $GodotCommand.Source
+    }
     $manager = Find-Output "dating_manager.exe"
     $decoder = Find-Output "dating_decode.exe"
     if ($Rebuild -or !$manager -or !$decoder -or $Validate) {
@@ -49,7 +62,7 @@ try {
             & python -m tools.native_check --build-dir $BuildDir --config $Config --godot $GodotExe
             Assert-Exit "Local regression"
         } else {
-            & cmake --build $BuildDir --config $Config --target dating_manager dating_decode
+            & cmake --build $BuildDir --config $Config --target dating_player
             Assert-Exit "Native engine build"
         }
         $manager = Find-Output "dating_manager.exe"
