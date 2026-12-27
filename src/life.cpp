@@ -345,7 +345,7 @@ Json LifeGame::player_view()const{
   }
   return asset?"mods/"+world.data.owner_of(id)+"/"+str(*asset):std::string();
  };
- Json::Array actions,stats,people;
+ Json::Array actions,stats,people,contacts,destinations,appointments;
  auto add=[&](std::string label,Json::Object command){if(actions.size()<128)actions.emplace_back(Json::Object{{"label",Json(std::move(label))},{"command",Json(std::move(command))}});};
  auto current=location().value_or("");auto speaker=session_?session_->partner:std::string();
  if(session_){
@@ -362,8 +362,10 @@ Json LifeGame::player_view()const{
   add("Wait 30 minutes",{{"op",Json("wait")},{"minutes",Json(std::int64_t(30))}});
   std::vector<std::string> reachable{current};
   for(auto& [id,r]:content_->records("routes"))if(str(r.at("from"))==current){
-   auto to=str(r.at("to"));add("Travel to "+name(to)+" ("+std::to_string(r.at("minutes").as<std::int64_t>())+"m)",{{"op",Json("travel")},{"route",Json(id)}});
-   if(reachable.size()<16)reachable.push_back(to);
+   auto to=str(r.at("to"));auto allowed=can_enter(to);
+   if(destinations.size()<128)destinations.emplace_back(Json::Object{{"id",Json(to)},{"name",Json(name(to))},{"minutes",r.at("minutes")},{"available",Json(allowed)}});
+   if(allowed)add("Travel to "+name(to)+" ("+std::to_string(r.at("minutes").as<std::int64_t>())+"m)",{{"op",Json("travel")},{"route",Json(id)}});
+   if(allowed&&reachable.size()<16)reachable.push_back(to);
   }
   auto nearby=world.nearby(player);
   for(std::size_t i=0;i<nearby.size()&&i<16&&actions.size()<128;++i){
@@ -375,9 +377,30 @@ Json LifeGame::player_view()const{
    }
   }
  }
+ // Known contact cards include nearby people, the current partner and
+ // relationships already recorded in the game. Avoid a global roster dump.
+ std::set<std::string,std::less<>> known;auto nearby=world.nearby(player);
+ for(auto& id:nearby)if(known.size()<64)known.insert(id);
+ if(!speaker.empty()&&speaker!=player)known.insert(speaker);
+ for(auto& [key,value]:relations_){auto& [actor,target,dimension]=key;
+  if(known.size()<64&&actor==player)known.insert(target);
+  if(known.size()<64&&target==player)known.insert(actor);
+ }
+ for(auto& id:known){
+  if(id==player)continue;
+  Json::Array dimensions;
+  for(auto& [key,row]:content_->records("relationships")){
+   if(dimensions.size()>=16)break;
+   dimensions.emplace_back(Json::Object{{"id",Json(key)},{"name",row.at("name")},{"min",row.at("min")},{"max",row.at("max")},{"toward_player",Json(relation(id,player,key))},{"from_player",Json(relation(player,id,key))}});
+  }
+  contacts.emplace_back(Json::Object{{"id",Json(id)},{"name",Json(name(id))},{"nearby",Json(contains(nearby,id))},{"relationships",Json(std::move(dimensions))}});
+ }
+ auto schedule=calendar();for(auto& row:schedule.as<Json::Array>()){
+  auto fields=row.as<Json::Object>();fields.emplace("partner_name",Json(name(str(row.at("partner")))));fields.emplace("location_name",Json(name(str(row.at("location")))));fields.emplace("activity_name",content_->record("activities",str(row.at("activity"))).at("name"));appointments.emplace_back(std::move(fields));
+ }
  for(auto& [id,s]:content_->records("stats"))stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",stat(player,id)}});
  for(auto& [id,s]:content_->records("items"))if(auto count=item_count(player,id);count)stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",Json(count)}});
- return Json(Json::Object{{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"ambience",Json(image(current,"ambience"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
+ return Json(Json::Object{{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"ambience",Json(image(current,"ambience"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"contacts",Json(std::move(contacts))},{"destinations",Json(std::move(destinations))},{"appointments",Json(std::move(appointments))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
 }
 void LifeGame::execute(const Json& c,Fuel& fuel){
  auto op=str(c.at("op"));
@@ -395,6 +418,12 @@ void LifeGame::enable_vault(const Json::Object& data){
 }
 const Trace& LifeGame::command(const Json& c){
  if(journal_.size()>=1024||dump_json(c).size()>16384)throw Error("command journal budget");
- auto w=*this;w.trace_.clear();Fuel fuel;w.execute(c,fuel);w.journal_.push_back(c);*this=std::move(w);return trace_;
+ auto w=*this;w.trace_.clear();Fuel fuel;
+ try{w.execute(c,fuel);}catch(const std::exception& e){
+  std::string where="scenario "+start_id_+" tick "+std::to_string(tick());
+  if(session_)where+=" activity "+session_->activity+" node "+session_->node.value_or("-");
+  throw Error(where+": "+e.what());
+ }
+ w.journal_.push_back(c);*this=std::move(w);return trace_;
 }
 }

@@ -13,9 +13,18 @@ Security: no executable mod scripts, native plugins, raw filesystem/network acce
 
 The native core reads existing compiled packs, resolves dependencies, runs bounded Safe Script, validates typed life content, and executes the reference dating game, including dialogue loops, directed relationships, inventory, events, interruptions, appointments, minigames, version-2 save/replay and staged approved vault data. A Windows handle-relative vault backend is implemented; Windows compilation and runtime security checks still need to be executed. The native local mod manager now supports SQLite indexing, mod installation, streamed author-directory packing, profile compilation/reuse and transactional activation. Managed save slots retain their original compiled-profile identity, including after switching mods. See [native mod library](docs/native-manager.md). The native host also supports pinned GitHub download plans, named loadouts and cache maintenance. The Godot desktop prototype provides a graphical mod library and visual novel screen. Nexus/LoversLab use browser-authorized import. See [frontend and debugging guide](docs/native-frontend.md). See [native migration and local build instructions](docs/native-port.md).
 
-- Windows 10/11 is the primary target for new native host features. On Windows, run `.\tools\native_check.ps1` from Developer PowerShell with CMake, MSVC, OpenSSL Crypto, SQLite3, libcurl, zlib and Python installed. See the build guide for dependencies and options.
+- Windows 10/11 is the primary target for new native host features. On Windows, run `.\tools\launch_windows.ps1 -Godot "C:\Godot\Godot.exe"` from Developer PowerShell (locally installed build dependencies required); add `-Validate` for regression tests. The separate `.\tools\native_check.ps1` runs full local checks. Use CMake, MSVC, OpenSSL Crypto, SQLite3, libcurl, zlib and Python installed. See the build guide for dependencies and options.
 - On Linux, run `python -m tools.native_check` to build and test locally (C++20, SQLite3, libcurl, zlib and OpenSSL development libraries required).
 - Run `python -m tools.native_check --sanitize` on Linux to repeat the checks with undefined-behavior sanitizer.
+
+## Playable alpha and mod authoring
+
+Install the expanded demo on the opening screen: four independent original
+data-only modules (town, people, social, guest). The guest character Mira is
+scheduled in SCHOOL and CAFE locations supplied by another mod, has a looping
+archive conversation, and unlocks a scheduled date through shared affinity.
+The same four modules can be discovered from the test registry
+`dusparr/dating-sim-repo-test`. See [alpha testing and authoring](docs/alpha.md).
 
 ## Local prototype
 

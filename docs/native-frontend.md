@@ -21,12 +21,15 @@ allows a trusted player to select the native executable path and private
 library folder. Mods cannot change either. Native code handles the gameplay,
 SQLite, pack validation, profile activation and saved journals. Godot passes bounded JSON requests to the fixed native host executable, without invoking a shell. Library/network commands use background workers; a persistent child process retains the active game and a pinned profile. One action per JSON-line request, not a replay per click. Save validation still replays the journal. The game retains the existing 1,024-command journal limit. A disconnected session must be reopened from a saved slot. Close/save before switching profiles, settings or library; simultaneous external library administration is not supported.
 
+The single-script launcher can configure/build the locally installed
+dependencies and run Godot: `.\tools\launch_windows.ps1 -Godot "C:\Godot\Godot.exe" -ToolchainFile "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"`. Omit the toolchain if the packages are already discoverable by CMake. Add -Validate to build and test everything locally, -Rebuild to rebuild, or -NoLaunch to stop after the build. No dependency installation is performed.
+
 ### What to test manually
 
-1. Install demo; this compiles the three original example modules locally.
+1. Install expanded demo; this compiles four independent original example modules locally. The old three-module demo remains available.
    From the opening screen, select installed mods, check the plan, activate
-   the sample.people.harbor scenario and travel to campus.
-2. Chat with Alma; choose a response, loop back and leave. Test booking an
+   the sample.people.harbor scenario and travel to campus. Inspect profile first to list validated scenarios and dependency hints. Select Mira in the People and activities filter; see relationship values in both directions.
+2. Help Mira with the archive, loop through the dialogue, book her tea date and use the named calendar to arrive on time. Chat with Alma; choose a response, loop back and leave. Test booking an
    appointment, waiting, ring-toss and gifting. The scene uses the native
    engine's labels, choices, status and available commands. It deliberately
    does not load mod-provided scenes or GDScript.

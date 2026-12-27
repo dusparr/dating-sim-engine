@@ -25,6 +25,10 @@ var remote := []
 var loadouts := []
 var saves := []
 var scenario: LineEdit
+var scenario_options: OptionButton
+var preview_status: Label
+var demo_root := "sample.social"
+var contact_filter := ""
 var seed_field: LineEdit
 var confirm: ConfirmationDialog
 var confirm_action: Callable
@@ -384,6 +388,7 @@ func show_library() -> void:
 	top.add_child(label("Mod library",32))
 	btn(top,"Refresh",refresh_library)
 	btn(top,"Install demo",install_demo)
+	btn(top,"Install expanded demo",func(): demo_root="sample.guest";command_queue=["town","people","social","guest"];install_demo_next())
 	btn(top,"Import package",func(): choose_file(false,func(p): invoke("install",[p],null,func(_v): refresh_library())))
 	btn(top,"Pack source folder",func(): choose_file(true,func(p): invoke("pack-install",[p],null,func(_v): refresh_library())))
 	var columns:=hrow(page)
@@ -409,9 +414,23 @@ func show_library() -> void:
 	root_text.text='{"sample.social":"*"}'
 	root_panel.add_child(root_text)
 	var action_row:=hrow(root_panel)
-	btn(action_row,"Check installed",func(): var roots=read_roots();if roots!=null: invoke("plan",[],roots,show_plan))
+	btn(action_row,"Inspect profile",inspect_profile)
 	btn(action_row,"Review remote downloads",review_download)
 	scenario=line(root_panel,"sample.people.harbor","Starting scenario ID")
+	scenario_options=OptionButton.new()
+	scenario_options.add_item("Inspect profile to find scenarios")
+	root_panel.add_child(scenario_options)
+	scenario_options.item_selected.connect(func(index):
+		var id: Variant=scenario_options.get_item_metadata(index)
+		if id is String: scenario.text=id
+	)
+	preview_status=label("Inspect profile before activating unfamiliar mods.",14,MUTED)
+	root_panel.add_child(preview_status)
+	root_text.text_changed.connect(func():
+		scenario_options.clear()
+		scenario_options.add_item("Profile changed; inspect again")
+		preview_status.text="Selection changed; inspect again."
+	)
 	seed_field=line(root_panel,"0","Seed")
 	btn(root_panel,"Activate and play",activate_selected)
 	var providers:=section(page,"Other mod providers")
@@ -478,6 +497,28 @@ func read_roots() -> Variant:
 		return null
 	return data
 
+func inspect_profile() -> void:
+	var roots: Variant=read_roots()
+	if roots==null: return
+	invoke("preview",[],{"roots":roots},func(report):
+		scenario_options.clear()
+		if not report.ok:
+			preview_status.text="Profile rejected at "+str(report.get("phase","validation"))+": "+str(report.get("error","Unknown problem"))
+			var hints: PackedStringArray=[]
+			for hint in report.get("hints",[]): hints.append(str(hint["from"])+" needs "+str(hint.id)+" "+str(hint.constraint)+": "+str(hint.reason))
+			if not hints.is_empty(): preview_status.text+="\n"+"\n".join(hints)
+			scenario_options.add_item("No validated scenarios")
+			return
+		var packages: PackedStringArray=[]
+		for mod in report.packages: packages.append(str(mod.id)+" "+str(mod.version))
+		preview_status.text="Validated "+str(report.packages.size())+" selected packages: "+", ".join(packages)+"\n"+str(report.scenarios.size())+" starting scenarios. Activation checks the selected start."
+		for entry in report.scenarios:
+			scenario_options.add_item(str(entry.name))
+			scenario_options.set_item_metadata(scenario_options.item_count-1,entry.id)
+		if scenario_options.item_count>0: scenario.text=str(scenario_options.get_item_metadata(0))
+		else: scenario_options.add_item("No playable scenario in selection")
+	)
+
 func show_plan(data: Variant) -> void:
 	var lines: PackedStringArray=[]
 	for row in data: lines.append(row.id+" "+row.version)
@@ -507,12 +548,15 @@ func remove_selected() -> void:
 	ask("Remove package",m.id+" "+m.version+"? Active profiles are protected.",func(): invoke("remove",[m.sha256],null,func(_v): refresh_library()))
 
 func install_demo() -> void:
+	demo_root="sample.social"
 	command_queue=["town","people","social"]
 	install_demo_next()
 
 func install_demo_next() -> void:
 	if command_queue.is_empty():
-		invoke("activate",["sample.people.harbor","0"],{"sample.social":"*"},func(_v): start_active())
+		var roots: Dictionary={}
+		roots[demo_root]="*"
+		invoke("activate",["sample.people.harbor","0"],roots,func(_v): start_active())
 		return
 	var mod: String=command_queue.pop_front()
 	invoke("pack-install",[ProjectSettings.globalize_path("res://../examples/life/"+mod).simplify_path()],null,func(_v): install_demo_next())
@@ -651,16 +695,72 @@ func render_game() -> void:
 	create_tween().tween_property(dialogue_box,"modulate:a",1.0,0.15)
 	if state.session!=null and state.session.has("mini"):
 		main.add_child(label("Round "+str(int(state.session.mini.round)+1)+"  ·  "+JSON.stringify(state.session.mini.vars),16,MUTED))
-	for action in current_view.actions:
+	var movement:=section(main,"Explore")
+	var social:=section(main,"People and activities")
+	var selector:=OptionButton.new()
+	selector.add_item("All nearby characters")
+	selector.set_item_metadata(0,"")
+	for contact in current_view.get("contacts",[]):
+		selector.add_item(str(contact.name)+(" • nearby" if contact.nearby else ""))
+		selector.set_item_metadata(selector.item_count-1,contact.id)
+	social.add_child(selector)
+	var social_buttons:=VBoxContainer.new()
+	social.add_child(social_buttons)
+	var add_action:=func(parent: Node,action: Dictionary):
 		var c: Dictionary=action.command
-		btn(dialogue_box,action.label,func():
+		btn(parent,action.label,func():
 			ui_log("game-action",str(c.get("op","unknown"))+" at tick "+str(time)+"; journal entry "+str(journal_count+1))
 			session_request({"op":"command","command":c},accept_view)
 		)
+	for action in current_view.actions:
+		var op: String=action.command.op
+		if op in ["choose","resolve"]: add_action.call(dialogue_box,action)
+		elif op in ["travel","wait"]: add_action.call(movement,action)
+	for destination in current_view.get("destinations",[]):
+		if not destination.available: movement.add_child(label(str(destination.name)+" (unavailable)",14,MUTED))
+	var populate_social:=func(index: int):
+		for child in social_buttons.get_children():
+			social_buttons.remove_child(child)
+			child.queue_free()
+		var partner:String=str(selector.get_item_metadata(index))
+		contact_filter=partner
+		var count:=0
+		for action in current_view.actions:
+			if action.command.op in ["start","book"] and (partner.is_empty() or action.command.partner==partner):
+				add_action.call(social_buttons,action)
+				count+=1
+		if count==0: social_buttons.add_child(label("No available activity here right now.",14,MUTED))
+		for contact in current_view.get("contacts",[]):
+			if contact.id==partner:
+				for relation in contact.relationships:
+					social_buttons.add_child(label(str(relation.name)+": "+str(relation.toward_player)+" toward you · "+str(relation.from_player)+" from you",14,MUTED))
+	selector.item_selected.connect(populate_social)
+	var selected_contact:=0
+	for index in range(selector.item_count):
+		if selector.get_item_metadata(index)==contact_filter: selected_contact=index
+	selector.select(selected_contact)
+	populate_social.call(selected_contact)
+	if current_view.state.session!=null:
+		movement.hide()
+		social.hide()
 	var side:=section(panels,"Status")
 	for stat in current_view.stats: side.add_child(label(stat.name+": "+str(stat.value),16))
 	side.add_child(label("Appointments",18,ACCENT))
-	for a in state.calendar: side.add_child(label(a.partner+"  ·  "+str(a.tick),14,MUTED))
+	var can_wait:=false
+	for action in current_view.actions:
+		if action.command.op=="wait": can_wait=true
+	for a in current_view.get("appointments",[]):
+		var tick:=int(a.tick)
+		side.add_child(label(str(a.activity_name)+" — "+str(a.partner_name)+" at "+str(a.location_name)+" • Day "+str(tick/1440+1)+" %02d:%02d" % [int(tick%1440/60),tick%60]+" ("+str(a.status)+")",14,MUTED))
+		if can_wait and a.status=="upcoming" and a.location==state.location and tick>time and tick-time<=10080:
+			btn(side,"Wait until appointment",func(): session_request({"op":"command","command":{"op":"wait","minutes":tick-time}},accept_view))
+	var events: PackedStringArray=[]
+	for event in state.trace:
+		if event is Dictionary and event.has("rules") and not event.rules.is_empty():
+			events.append(str(event.event)+": "+", ".join(event.rules))
+	if not events.is_empty():
+		side.add_child(label("Recent events",18,ACCENT))
+		side.add_child(label("\n".join(events.slice(0,12)),14,MUTED))
 	var slot:=line(side,"","Save slot")
 	btn(side,"Save progress",func(): if not slot.text.is_empty(): session_request({"op":"save","slot":slot.text},accept_view))
 	if vault_enabled:
@@ -755,17 +855,20 @@ func _decode_finished(item: Array,key: String,body: String) -> void:
 	load_next_image()
 
 func integration_install() -> void:
-	command_queue=["town","people","social"]
+	command_queue=["town","people","social","guest"]
 	integration_next()
 
 func integration_next() -> void:
 	if command_queue.is_empty():
-		invoke("activate",["sample.people.harbor","0"],{"sample.social":"*"},func(_v):
-			session_request({"op":"open"},func(data):
-				accept_view(data)
-				assert(not current_view.location.is_empty())
-				assert(current_view.actions.size()>0)
-				integration_play()
+		invoke("preview",[],{"roots":{"sample.guest":"*"},"start":"sample.people.harbor"},func(report):
+			assert(report.ok and report.packages.size()==4 and report.scenarios.size()==1)
+			invoke("activate",["sample.people.harbor","0"],{"sample.guest":"*"},func(_v):
+				session_request({"op":"open"},func(data):
+					accept_view(data)
+					assert(not current_view.location.is_empty())
+					assert(current_view.actions.size()>0)
+					integration_play()
+				)
 			)
 		)
 		return
@@ -775,8 +878,8 @@ func integration_next() -> void:
 func integration_play() -> void:
 	var trace: Array=[
 		{"op":"travel","route":"sample.town.station_campus"},
-		{"op":"start","activity":"sample.social.chat","partner":"sample.people.alma"},
-		{"op":"choose","choice":"kind"}
+		{"op":"start","activity":"sample.guest.archives","partner":"sample.guest.mira"},
+		{"op":"choose","choice":"offer"}
 	]
 	integration_step(trace,live_pipe.pid)
 
@@ -791,6 +894,8 @@ func integration_step(trace: Array,pid: int) -> void:
 		return
 	assert(journal_count==3)
 	assert(current_view.state.session!=null)
+	assert(current_view.speaker=="Mira Vale")
+	assert(not current_view.contacts.is_empty())
 	session_request({"op":"save","slot":"ui_smoke"},func(data):
 		var saved:Dictionary=data.saved
 		var state:Dictionary=data.view.state
@@ -799,7 +904,7 @@ func integration_step(trace: Array,pid: int) -> void:
 			assert(restored.view.state==state)
 			assert(restored.journal_count==3)
 			stop_live()
-			print("Dating frontend integration smoke: persistent native dialogue, save and restore passed")
+			print("Dating frontend integration smoke: profile preview, four-mod dialogue, contacts, save and restore passed")
 			get_tree().quit(0)
 		)
 	)

@@ -1,0 +1,61 @@
+{
+  "presentation": [
+    {"id":"sample.guest.view_mira","entity":"sample.guest.mira","name":"Mira Vale","color":"#8f715d"}
+  ],
+  "activities": [
+    {
+      "id":"sample.guest.archives",
+      "name":"Help catalog the archive",
+      "minutes":20,
+      "location":{"all_tags":["SCHOOL"]},
+      "partner_tags":["ARCHIVIST"],
+      "requires":[],
+      "effects":[],
+      "dialogue":"sample.guest.catalog_talk",
+      "appointment_only":false,
+      "tags":["SOCIAL","STUDY"],
+      "choice_effects":{
+        "arrival.offer":[{"kind":"relationship","id":"sample.social.affection","actor":"partner","target":"player","op":"add","value":5}]
+      }
+    },
+    {
+      "id":"sample.guest.tea",
+      "name":"Tea and travel stories",
+      "minutes":30,
+      "location":{"all_tags":["CAFE"]},
+      "partner_tags":["ARCHIVIST"],
+      "requires":[{"kind":"relationship","id":"sample.social.affection","actor":"partner","target":"player","op":"ge","value":5}],
+      "effects":[{"kind":"relationship","id":"sample.social.affection","actor":"partner","target":"player","op":"add","value":3}],
+      "dialogue":"sample.guest.tea_talk",
+      "appointment_only":true,
+      "tags":["SOCIAL","DATE"]
+    }
+  ],
+  "dialogues":[
+    {
+      "id":"sample.guest.catalog_talk","start":"arrival",
+      "nodes":[
+        {"id":"arrival","text":"I'm Mira, the visiting archivist. These old travel journals are fascinating, but somebody mixed the indexes. Would you lend a hand?",
+         "choices":[
+          {"id":"offer","text":"Of course. Let's sort them together.","requires":[],"actions":[],"next":"notes"},
+          {"id":"ask","text":"What did you find in the journals?","requires":[],"actions":[],"next":"notes"}
+         ]},
+        {"id":"notes","text":"A little patience and the right questions can take you anywhere. I usually stop for tea after work. Perhaps you'd join me?",
+         "choices":[
+          {"id":"again","text":"Let's look through another journal.","requires":[],"actions":[],"next":"arrival"},
+          {"id":"leave","text":"I'll see you later, Mira.","requires":[],"actions":[],"next":null}
+         ]}
+      ]
+    },
+    {
+      "id":"sample.guest.tea_talk","start":"table",
+      "nodes":[
+        {"id":"table","text":"I came here to collect stories. I didn't expect to find someone I wanted to tell my own.",
+         "choices":[
+          {"id":"listen","text":"Tell me about the places you love.","requires":[],"actions":[],"next":null},
+          {"id":"smile","text":"Then let's make a few memories of our own.","requires":[],"actions":[],"next":null}
+         ]}
+      ]
+    }
+  ]
+}

@@ -167,3 +167,33 @@ were tested; actual Godot textured audiovisual desktop rendering, Windows
 Job Object/vault behavior and the Windows CMake/MSVC build remain unverified.
 Process separation and resource limits are not a full OS sandbox. Keep
 untrusted decoding disabled until stronger isolation and security review.
+
+## Playable alpha, profile preview and mod-author tooling
+
+A strict GCC/C++20 UBSan integration run passed the previous 597 native
+assertions, discovery, script/game/save/schedule parity, malformed package
+rejection and vault interoperability. The expanded Godot headless dialogue
+and save/restore smoke also passed. The new targeted alpha run used a separate
+strict GCC C++20 -O0 native host build and passed **133 assertions**: isolated
+author validation and missing dependency hints; non-publishing profile preview
+and scenario selection; four independently packed modules; cross-mod SCHOOL
+and CAFE scheduling, independently supplied generic/character-specific
+activities, dialogue loop, directed relationship values, appointment and
+calendar display, cross-mod save restoration, and 100 selected data packages.
+The 100-package synthetic fixture (16 extra scheduled characters, no large
+media) took 1.208 s for 96 individual imports and 0.104 s for semantic preview.
+This is a local small-data benchmark, not a large-media or Windows performance
+guarantee.
+
+A final separate Godot 4.8 headless run exercised preview, four-mod dialogue,
+contact presentation, saving and restoring in the persistent session. All
+110 Python unit tests and a separate complete original Mira guest date passed.
+The expanded alpha check is included in future native_check runs and can be
+run independently using tools.native_alpha_check with a built native host.
+The original demo JSON files and new guest package were published verbatim
+in the public test registry (commit 92935f41853fdd12cabf48e6cae9baf0ca65345f);
+catalog and all 15 mod files were verified via GitHub connector. Runtime
+live HTTPS retrieval was not exercised here. Actual Windows build, launcher,
+desktop visuals and fully isolated untrusted decoding remain manual/future
+verification tasks. Local SQLite testing used temporary ABI declarations
+as before. No runners, Actions, binary releases or artifacts.

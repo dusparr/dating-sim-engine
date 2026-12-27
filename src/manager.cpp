@@ -322,6 +322,43 @@ std::vector<InstalledMod> ModManager::dependents(std::string_view id)const{
  impl_->check_paths();Statement s(*impl_->db,"SELECT DISTINCT p.digest,p.id,p.version,p.manifest FROM dependencies d JOIN packages p ON p.digest=d.digest WHERE d.target=?1 LIMIT 513");s.text(1,id);return rows(s);
 }
 std::vector<InstalledMod> ModManager::plan(const Roots& roots)const{return impl_->select(roots);}
+Json ModManager::preview(const Roots& roots,std::string_view start,std::int64_t seed)const{
+ auto& p=*impl_;p.check_paths();Json::Object report{{"ok",Json(false)}};std::string phase="resolve";
+ try{
+  auto selected=p.select(roots);report.emplace("packages",installed_summaries(selected));Json::Array edges;
+  for(auto& mod:selected)for(auto& dep:mod.manifest.dependencies)edges.emplace_back(Json::Object{{"from",Json(mod.manifest.id)},{"to",Json(dep.id)},{"constraint",Json(dep.constraint)}});
+  report.emplace("dependencies",Json(std::move(edges)));
+  phase="package verification";auto lock=lock_doc(selected);
+  for(auto& mod:selected){
+   auto path=p.cache/(mod.digest+".dsmod");detail::require_regular(path);Pack pack(path);
+   if(pack.kind()!="mod"||pack.fingerprint()!=mod.digest||parse_manifest(parse_json(pack.read("manifest.json",manifest_limit))).source!=mod.manifest.source)throw Error("selected cache identity: "+mod.manifest.id);
+  }
+  phase="compile";detail::Stage stage(p.profiles);auto staged=stage.path()/"preview.dspack";detail::build_profile(p.cache,lock,staged);
+  phase="content validation";Pack pack(staged);auto profile=dating::load_profile(pack);validate_assets(profile,pack);RuntimeWorld world(profile.world,seed);LifeContent content(world,profile.life);
+  Json::Array scenarios;for(auto& [id,row]:content.records("starts"))scenarios.emplace_back(Json::Object{{"id",Json(id)},{"name",row.at("name")},{"location",row.at("location")}});
+  report.emplace("scenarios",Json(std::move(scenarios)));
+  Json::Object counts;for(auto& group:life_groups)counts.emplace(group,Json(static_cast<std::int64_t>(content.records(group).size())));
+  report.emplace("counts",Json(std::move(counts)));
+  if(!start.empty()){
+   phase="scenario initialization";auto game=LifeGame(profile,start,seed,pack.fingerprint());report.emplace("checked_start",Json(std::string(start)));(void)game.player_view();
+  }
+  report["ok"]=Json(true);report.emplace("phase",Json("complete"));
+ }catch(const std::exception& e){
+  report.emplace("phase",Json(phase));report.emplace("error",Json(std::string(e.what()).substr(0,512)));
+  if(phase=="resolve"){
+   // Bounded factual hints, not a purported minimal unsatisfiable core.
+   Json::Array hints;auto available=p.all();
+   auto inspect=[&](const std::string& owner,const std::string& id,const std::string& constraint){
+    if(hints.size()>=128)return;
+    bool has_id=false,match=false;for(auto& m:available)if(m.manifest.id==id){has_id=true;match=match||version_matches(Version(m.manifest.version),constraint);}
+    if(!match)hints.emplace_back(Json::Object{{"from",Json(owner)},{"id",Json(id)},{"constraint",Json(constraint)},{"reason",Json(has_id?"no matching installed version":"not installed")}});
+   };
+   try{for(auto& [id,c]:roots)inspect("requested",id,c);for(auto& m:available)for(auto& dep:m.manifest.dependencies)inspect(m.manifest.id,dep.id,dep.constraint);}catch(const std::exception&){}
+   report.emplace("hints",Json(std::move(hints)));
+  }
+ }
+ return Json(std::move(report));
+}
 ActiveProfile ModManager::activate(const Roots& roots,std::string_view start,std::int64_t seed){
  auto& p=*impl_;p.check_paths();Transaction t(*p.db);auto selected=p.select(roots);auto lock=lock_doc(selected);
  // Index metadata is not authority: validate selected source bytes, even when

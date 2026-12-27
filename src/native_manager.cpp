@@ -45,7 +45,7 @@ DATING_CLI_MAIN{
   }
   auto cmd=detail::cli_ascii(argv[2]);operation=cmd;
   if(argc==3&&cmd=="session"){log_root=argv[1];return detail::serve_session(log_root);}
-  bool valid=(argc==3&&(cmd=="list"||cmd=="refresh"||cmd=="active"||cmd=="snapshot"||cmd=="plan"||cmd=="saves"||cmd=="registry"||cmd=="remote-plan"||cmd=="remote-install"||cmd=="provider-link"||cmd=="loadouts"||cmd=="cleanup-preview"||cmd=="cleanup"||cmd=="play"))||
+  bool valid=(argc==3&&(cmd=="list"||cmd=="refresh"||cmd=="active"||cmd=="snapshot"||cmd=="plan"||cmd=="preview"||cmd=="saves"||cmd=="registry"||cmd=="remote-plan"||cmd=="remote-install"||cmd=="provider-link"||cmd=="loadouts"||cmd=="cleanup-preview"||cmd=="cleanup"||cmd=="play"))||
              (argc==4&&(cmd=="install"||cmd=="pack-install"||cmd=="versions"||cmd=="dependents"||cmd=="save"||cmd=="restore"||cmd=="export-save"||cmd=="registry-refresh"||cmd=="remember"||cmd=="use-loadout"||cmd=="forget-loadout"||cmd=="forget-save"||cmd=="remove"))||
              (argc==5&&(cmd=="activate"||cmd=="import-save"||cmd=="trusted-image"||cmd=="asset-source"));
   if(!valid)throw Error("invalid manager command");
@@ -105,6 +105,10 @@ DATING_CLI_MAIN{
    std::string base64(4*((raw.size()+2)/3)+1,'\0');auto n=EVP_EncodeBlock(reinterpret_cast<unsigned char*>(base64.data()),reinterpret_cast<const unsigned char*>(raw.data()),static_cast<int>(raw.size()));
    if(n<0)throw Error("image encoding");
    base64.resize(static_cast<std::size_t>(n));result=Json(std::move(base64));
+  }
+  else if(cmd=="preview"){
+   auto req=parse_json(read_input(65536),{65536,2048,8});fields(req,{"roots"},{"start","seed"});
+   result=manager.preview(roots_from(req.at("roots")),req.get("start")?req.at("start").as<std::string>():std::string(),req.get("seed")?req.at("seed").as<std::int64_t>():0);
   }
   else if(cmd=="plan")result=installed_summaries(manager.plan(read_roots()));
   else if(cmd=="activate")result=manager.activate(read_roots(),detail::cli_ascii(argv[3]),seed_arg(argv[4])).summary();

@@ -184,3 +184,18 @@ authentication service. Do not expose the pipe or host commands to mods.
 `asset-source PROFILE_SHA ENTRY` provides an encoded data-only PNG/WAV blob to
 the trusted UI. Decoding is performed by a distinct bounded executable, not
 by the gameplay session.
+
+## Non-publishing profile preview
+
+`dating_manager LIBRARY preview` accepts JSON
+`{"roots":{"sample.guest":"*"},"start":"sample.people.harbor","seed":0}`.
+Only roots are required. It resolves installed versions, validates package
+hashes/manifest identity, compiles a private temporary pack, validates world,
+life, scripts and referenced assets, and lists starting scenario IDs/names,
+dependency edges, record counts and selected package digests. Supplying
+start also checks actual scenario initialization (placement and player view).
+It does not activate, publish a compiled profile, or change save slots.
+A failed report has ok=false, phase, error and optional bounded dependency
+hints for missing identities/versions. Hints consider installed candidates,
+including unrelated versions, and are not a solver conflict proof. The
+normal activation path validates again; a preview is not an activation token.

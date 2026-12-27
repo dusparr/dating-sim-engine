@@ -23,3 +23,14 @@ Use script.md as the language authority; keep embedded scripts small, determinis
 For new game mechanics, read life_api.md and life.schema.json. Generate a bounded minigame record plus an activity, declare all variable defaults, attach via minigame with dialogue null, and use only documented life capabilities in on_start, choice_scripts, minigame choices or on_complete. Validate full packages and test permission denial, timeout, save/replay, rollback and deterministic outcomes.
 
 For playable mod manifest IDs use lowercase dot-separated alphanumeric components starting with a letter, at most 100 characters, and avoid a first component of runtime, static or host. The registry manifest grammar accepts some identities (e.g. hyphenated names) that the current shared gameplay/state-key namespace rejects at activation. Use the intersection for portable new mods.
+
+## Validate a generated mod without touching a player's save
+
+Use the local native author check after building the trusted host:
+`python -m tools.mod_check --engine build/Release/dating_manager.exe --root "sample.guest=*" --start sample.people.harbor examples/life/town examples/life/people examples/life/social examples/life/guest`.
+Supply all dependencies as folders or .dsmod packages. This creates an
+isolated temporary library, installs and previews the selected roots, and
+prints JSON (ok, phase, error, dependency hints, selected package digests,
+scenarios and record counts). A nonzero exit means validation failed. A
+profile with no start can be a valid reusable content library; pass --start
+when testing an actually playable scenario.

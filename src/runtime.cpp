@@ -172,7 +172,7 @@ Trace RuntimeWorld::process(std::deque<Event> queue){
   std::vector<Request> requests;
   for(auto& m:matches){
    auto& r=*m.rule;matched.emplace_back(r.id);
-   if(r.program){state=r.program->run(state,fuel,[&](auto k){return data.can_write_state(k);},&data.tags,m.ctx);scripts.emplace_back(r.id);}
+   if(r.program){try{state=r.program->run(state,fuel,[&](auto k){return data.can_write_state(k);},&data.tags,m.ctx);}catch(const std::exception& e){throw Error("rule "+r.id+": "+e.what());}scripts.emplace_back(r.id);}
    for(auto& e:r.effects.as<Json::Array>()){
     spend();auto op=str(e.at("op"));auto resolve=[&](auto k){return resolve_ref(str(e.at(k)),m.ctx);};
     if(op=="grant_tag"||op=="revoke_tag"){

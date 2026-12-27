@@ -37,6 +37,8 @@ public:
  std::vector<InstalledMod> versions(std::string_view id) const;
  std::vector<InstalledMod> dependents(std::string_view id) const;
  std::vector<InstalledMod> plan(const Roots&) const;
+ // Non-publishing semantic check of the selected profile.
+ Json preview(const Roots&,std::string_view start={},std::int64_t seed=0)const;
  // Resolve, compile (or reuse), verify and instantiate before changing active.
  ActiveProfile activate(const Roots&,std::string_view start,std::int64_t seed=0);
  ActiveProfile active() const;
