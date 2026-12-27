@@ -479,10 +479,14 @@ Json ModManager::cleanup(bool apply){
  tx.commit();return Json(Json::Object{{"applied",Json(apply)},{"bytes",Json(static_cast<std::int64_t>(total))},{"files",Json(std::move(candidates))}});
 }
 
-std::string ModManager::trusted_png(std::string_view profile,std::string_view entry)const{
- if(!entry.starts_with("mods/")||!entry.ends_with(".png")||!valid_pack_name(entry))throw Error("presentation asset identity");
+std::string ModManager::asset_blob(std::string_view profile,std::string_view entry)const{
+ if(!entry.starts_with("mods/")||(!entry.ends_with(".png")&&!entry.ends_with(".wav"))||!valid_pack_name(entry))throw Error("presentation asset identity");
  auto path=impl_->profile_path(profile);detail::require_regular(path);Pack pack(path);if(pack.fingerprint()!=profile)throw Error("presentation profile changed");
- auto raw=pack.read(entry,4u*1024u*1024u);
+ return pack.read(entry,4u*1024u*1024u);
+}
+std::string ModManager::trusted_png(std::string_view profile,std::string_view entry)const{
+ if(!entry.ends_with(".png"))throw Error("PNG asset required");
+ auto raw=asset_blob(profile,entry);
  if(raw.size()<33||raw.substr(0,16)!=std::string("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR",16))throw Error("PNG header rejected");
  auto dim=[&](int offset){std::uint32_t n=0;for(int i=0;i<4;++i)n=(n<<8)|static_cast<unsigned char>(raw[offset+i]);return n;};
  if(dim(16)<1||dim(16)>2048||dim(20)<1||dim(20)>2048)throw Error("PNG dimension budget");

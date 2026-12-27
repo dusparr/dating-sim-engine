@@ -1,5 +1,5 @@
 # Trusted developer-only Windows build and full parity tests.
-# Requires locally installed CMake, MSVC, OpenSSL Crypto, SQLite3, libcurl and Python.
+# Requires locally installed CMake, MSVC, OpenSSL Crypto, SQLite3, libcurl, zlib and Python.
 [CmdletBinding()]
 param(
     [string]$BuildDir = "build",
@@ -8,6 +8,7 @@ param(
     [string]$OpenSSLRoot,
     [string]$SQLiteRoot,
     [string]$CurlRoot,
+    [string]$ZlibRoot,
     [string]$Godot,
     [string]$ToolchainFile,
     [string]$TempRoot,
@@ -24,6 +25,7 @@ try {
     if ($OpenSSLRoot) { $Configure += "-DOPENSSL_ROOT_DIR=$OpenSSLRoot" }
     if ($SQLiteRoot) { $Configure += "-DSQLite3_ROOT=$SQLiteRoot" }
     if ($CurlRoot) { $Configure += "-DCURL_ROOT=$CurlRoot" }
+    if ($ZlibRoot) { $Configure += "-DZLIB_ROOT=$ZlibRoot" }
     if ($ToolchainFile) { $Configure += "-DCMAKE_TOOLCHAIN_FILE=$ToolchainFile" }
     & cmake @Configure
     Assert-Exit "CMake configure"

@@ -34,10 +34,21 @@ var command_queue: Array = []
 var base_slot := ""
 var base_digest := ""
 var profile := ""
-var commands: Array = []
-var committed_commands: Array = []
+var live_pipe: Dictionary = {}
+var live_session := false
+var journal_count := 0
+var vault_folder := ""
+var vault_enabled := false
+var vault_dirty := false
+var cinematic := true
+var text_size := 22
+var decoder_path := ""
+var audio: AudioStreamPlayer
+var ambience_key := ""
+var asset_cache: Dictionary = {}
+var cache_bytes := 0
 var current_view: Dictionary = {}
-var trusted_images := false
+var trusted_images := false # opt-in bounded decoding, not an OS sandbox
 var stage_bg: TextureRect
 var portrait: TextureRect
 var smoke := false
@@ -62,6 +73,10 @@ func _ready() -> void:
 		if args[i] == "--integration-smoke":
 			integration_smoke = true
 	log_path = ProjectSettings.globalize_path("user://ui-debug.log")
+	decoder_path=engine_path.get_base_dir().path_join("dating_decode.exe" if OS.get_name()=="Windows" else "dating_decode")
+	audio=AudioStreamPlayer.new()
+	audio.volume_db=-18
+	add_child(audio)
 	var t := Theme.new()
 	t.default_font_size = 16
 	for kind in ["Button","Label","LineEdit","TextEdit","ItemList","CheckButton"]:
@@ -100,10 +115,13 @@ func _ready() -> void:
 	var logo:=label("Dating Sim Engine",26)
 	logo.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(logo)
-	btn(header,"Mod library",show_library)
-	btn(header,"Play",start_active)
+	btn(header,"Mod library",func(): leave_game(func(): show_library();refresh_library()))
+	btn(header,"Play",func():
+		if live_session: render_game()
+		else: start_active()
+	)
 	btn(header,"Debug logs",open_logs)
-	btn(header,"Settings",settings)
+	btn(header,"Settings",func(): leave_game(settings))
 	var scroll:=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -141,6 +159,7 @@ func _notification(what: int) -> void:
 		if busy:
 			status.text="An engine operation is running. Wait for it to finish before closing."
 		else:
+			stop_live()
 			get_tree().quit()
 
 func label(text: String, size: int=16, color: Color=LIGHT) -> Label:
@@ -272,14 +291,14 @@ func _host_finished(cmd: String,code: int,body: String) -> void:
 		ui_log(cmd,"exit "+str(code)+": "+body.left(250))
 		command_queue.clear()
 		pending_images.clear()
-		if cmd=="play": commands=committed_commands.duplicate(true)
+		if cmd=="session": stop_live()
 		if integration_smoke: get_tree().quit(1)
 		return
 	var data: Variant=JSON.parse_string(body)
 	if data==null:
 		status.text="Invalid response from native engine."
 		ui_log(cmd,"invalid response")
-		if cmd=="play": commands=committed_commands.duplicate(true)
+		if cmd=="session": stop_live()
 		if integration_smoke: get_tree().quit(1)
 		return
 	status.text=cmd+" completed."
@@ -309,13 +328,44 @@ func settings() -> void:
 	box.add_child(label("Private library directory",14,MUTED))
 	var lib:=line(box,library,"Dedicated local folder")
 	var row:=hrow(box)
-	btn(row,"Apply",func(): engine_path=exe.text;library=lib.text;show_library();refresh_library())
+	btn(row,"Apply",func():
+		engine_path=exe.text
+		library=lib.text
+		decoder_path=engine_path.get_base_dir().path_join("dating_decode.exe" if OS.get_name()=="Windows" else "dating_decode")
+		show_library()
+		refresh_library()
+	)
 	var images:=CheckButton.new()
-	images.text="Decode PNG artwork from profiles I trust"
+	images.text="Enable bounded PNG and WAV asset decoding"
 	images.button_pressed=trusted_images
-	images.toggled.connect(func(value): trusted_images=value)
+	images.toggled.connect(func(value):
+		trusted_images=value
+		if not value: asset_cache.clear();cache_bytes=0;audio.stop();ambience_key=""
+	)
 	box.add_child(images)
-	box.add_child(label("Untrusted artwork remains disabled by default. Enable only for content you trust; image decoding has not been isolated.",14,MUTED))
+	box.add_child(label("Assets are decoded by a separate bounded worker; this is not a full OS sandbox. Off by default.",14,MUTED))
+	var layout:=CheckButton.new()
+	layout.text="Cinematic scene layout"
+	layout.button_pressed=cinematic
+	layout.toggled.connect(func(value): cinematic=value)
+	box.add_child(layout)
+	var font:=OptionButton.new()
+	for size in [18,22,26,30]: font.add_item(str(size),size)
+	font.select([18,22,26,30].find(text_size))
+	font.item_selected.connect(func(index): text_size=font.get_item_id(index))
+	box.add_child(label("Dialogue font size",14,MUTED))
+	box.add_child(font)
+	box.add_child(label("Mod data folder (optional)",18,ACCENT))
+	box.add_child(label("One fresh grant for the next session. All mods share one bounded JSON data file; nothing is written until you approve Write mod data.",14,MUTED))
+	var grant_label:=label(vault_folder if not vault_folder.is_empty() else "No folder approved",14)
+	box.add_child(grant_label)
+	btn(box,"Allow data folder",func(): choose_file(true,func(path):
+		ask("Authorize shared mod storage","Allow every enabled mod to stage data in this dedicated folder? The grant is consumed when opening a session.",func():
+			vault_folder=path
+			grant_label.text=path
+		)
+	))
+	btn(box,"Clear next-session grant",func(): vault_folder="";grant_label.text="No folder approved")
 	box.add_child(label("Native log: "+library.path_join("logs/engine-debug.jsonl"),14,MUTED))
 	box.add_child(label("UI log: "+log_path,14,MUTED))
 	btn(box,"Open UI log folder",func(): OS.shell_open(log_path.get_base_dir()))
@@ -472,42 +522,99 @@ func activate_selected() -> void:
 	if roots!=null:
 		invoke("activate",[scenario.text,seed_field.text],roots,func(_v): start_active())
 
+# One native process remains alive for the game. No journal is sent per action.
+func stop_live() -> void:
+	if not live_pipe.is_empty():
+		var pid:int=live_pipe.pid
+		if OS.is_process_running(pid): OS.kill(pid)
+	live_pipe={}
+	live_session=false
+	vault_enabled=false
+	vault_dirty=false
+	audio.stop()
+	ambience_key=""
+	pending_images.clear()
+
+func leave_game(next: Callable) -> void:
+	if live_session:
+		ask("Close live session","Save progress first if needed. Unwritten mod data and unsaved gameplay will be discarded.",func(): stop_live();next.call())
+	else: next.call()
+
+func session_request(request: Dictionary, callback: Callable) -> void:
+	if busy: return
+	if not FileAccess.file_exists(engine_path):
+		status.text="Native host not found."
+		return
+	busy=true
+	status.text="Game: "+str(request.op)
+	ui_log("session-"+str(request.op),"begin")
+	done_callback=callback
+	worker=Thread.new()
+	var err:=worker.start(_run_session.bind(request))
+	if err!=OK:
+		busy=false
+		stop_live()
+		status.text="Cannot start session worker."
+
+func _run_session(request: Dictionary) -> void:
+	if live_pipe.is_empty():
+		live_pipe=OS.execute_with_pipe(engine_path,PackedStringArray([library,"session"]),true)
+	if live_pipe.is_empty():
+		_session_finished.call_deferred(request.op,"",true)
+		return
+	var pipe: FileAccess=live_pipe.stdio
+	pipe.store_line(JSON.stringify(integral(request)))
+	pipe.flush()
+	var body:=pipe.get_line()
+	_session_finished.call_deferred(request.op,body,body.is_empty() or body.length()>8*1024*1024)
+
+func _session_finished(op: String, body: String, broken: bool) -> void:
+	worker.wait_to_finish()
+	worker=null
+	busy=false
+	var response: Variant=null if broken else JSON.parse_string(body)
+	if not response is Dictionary or not response.has("ok"):
+		stop_live()
+		status.text="Native session disconnected. Reopen your most recent save."
+		ui_log("session-"+op,"disconnected")
+		if integration_smoke: get_tree().quit(1)
+		return
+	if not response.ok:
+		status.text=str(response.get("error","Request rejected"))
+		ui_log("session-"+op,"rejected; see engine log")
+		if op=="open": stop_live()
+		if integration_smoke: get_tree().quit(1)
+		return
+	var cb:=done_callback
+	done_callback=Callable()
+	ui_log("session-"+op,"ok")
+	status.text="Game ready."
+	if cb.is_valid(): cb.call(response.data)
+
+func open_session(request: Dictionary) -> void:
+	stop_live()
+	if not vault_folder.is_empty():
+		request.vault_folder=vault_folder
+		vault_folder="" # one-time player grant, not persisted by a mod or save
+	session_request(request,accept_view)
+
 func start_active() -> void:
-	base_slot=""
-	base_digest=""
-	profile=""
-	commands=[]
-	committed_commands=[]
-	play_request()
+	open_session({"op":"open"})
 
 func restore_selected() -> void:
 	var indices:=saves_list.get_selected_items()
 	if indices.is_empty(): return
 	var m: Dictionary=saves[indices[0]]
-	base_slot=m.name
-	base_digest=m.sha256
-	profile=m.profile_sha256
-	commands=[]
-	committed_commands=[]
-	play_request()
+	open_session({"op":"open","slot":m.name,"digest":m.sha256})
 
-func play_request(save_as: String="") -> void:
-	var request: Dictionary={"commands":commands}
-	if not profile.is_empty(): request.profile=profile
-	if not base_slot.is_empty():
-		request.base_slot=base_slot
-		request.base_digest=base_digest
-	if not save_as.is_empty(): request.save_as=save_as
-	invoke("play",[],request,func(data):
-		profile=data.profile
-		if data.has("saved"):
-			base_slot=data.saved.name
-			base_digest=data.saved.sha256
-			commands=[]
-		committed_commands=commands.duplicate(true)
-		current_view=data.view
-		render_game()
-	)
+func accept_view(data: Dictionary) -> void:
+	live_session=true
+	profile=data.profile
+	current_view=data.view
+	journal_count=int(data.journal_count)
+	vault_enabled=data.vault_enabled
+	vault_dirty=data.vault_dirty
+	render_game()
 
 func render_game() -> void:
 	clear_page()
@@ -518,12 +625,13 @@ func render_game() -> void:
 	location_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	row.add_child(location_title)
 	row.add_child(label("Day "+str(time/1440+1)+"  ·  %02d:%02d" % [int(time%1440/60),time%60],20,ACCENT))
-	var panels:=hrow(page)
+	var panels: Container=VBoxContainer.new() if cinematic else HBoxContainer.new()
+	page.add_child(panels)
 	var main:=section(panels,"Scene")
 	main.size_flags_stretch_ratio=3
 	var stage:=ColorRect.new()
 	stage.color=Color(current_view.color)
-	stage.custom_minimum_size=Vector2(560,260)
+	stage.custom_minimum_size=Vector2(320,390 if cinematic else 260)
 	main.add_child(stage)
 	stage_bg=TextureRect.new()
 	stage_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -535,39 +643,116 @@ func render_game() -> void:
 	portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	stage.add_child(portrait)
-	main.add_child(label(current_view.speaker if not current_view.speaker.is_empty() else "Nearby: "+", ".join(current_view.people),22,ACCENT))
-	main.add_child(label(state.dialogue if not state.dialogue.is_empty() else "Choose what to do next.",22))
+	stage_bg.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var dialogue_box:=section(main,current_view.speaker if not current_view.speaker.is_empty() else "Nearby: "+", ".join(current_view.people))
+	dialogue_box.add_child(label(state.dialogue if not state.dialogue.is_empty() else "Choose what to do next.",text_size))
+	dialogue_box.modulate.a=0.25
+	create_tween().tween_property(dialogue_box,"modulate:a",1.0,0.15)
 	if state.session!=null and state.session.has("mini"):
 		main.add_child(label("Round "+str(int(state.session.mini.round)+1)+"  ·  "+JSON.stringify(state.session.mini.vars),16,MUTED))
 	for action in current_view.actions:
 		var c: Dictionary=action.command
-		btn(main,action.label,func():
-			ui_log("game-action",str(c.get("op","unknown"))+" at tick "+str(time)+"; journal entry "+str(commands.size()+1))
-			commands.append(c)
-			play_request()
+		btn(dialogue_box,action.label,func():
+			ui_log("game-action",str(c.get("op","unknown"))+" at tick "+str(time)+"; journal entry "+str(journal_count+1))
+			session_request({"op":"command","command":c},accept_view)
 		)
 	var side:=section(panels,"Status")
 	for stat in current_view.stats: side.add_child(label(stat.name+": "+str(stat.value),16))
 	side.add_child(label("Appointments",18,ACCENT))
 	for a in state.calendar: side.add_child(label(a.partner+"  ·  "+str(a.tick),14,MUTED))
 	var slot:=line(side,"","Save slot")
-	btn(side,"Save progress",func(): if not slot.text.is_empty(): play_request(slot.text))
-	btn(side,"Return to library",func(): ask("Return to library","Save first if you want to keep the current session.",func(): show_library();refresh_library()))
+	btn(side,"Save progress",func(): if not slot.text.is_empty(): session_request({"op":"save","slot":slot.text},accept_view))
+	if vault_enabled:
+		side.add_child(label("Shared mod data: "+("unwritten changes" if vault_dirty else "synchronized"),14,MUTED))
+		btn(side,"Write mod data",func(): ask("Write shared mod data","Apply staged changes to the approved folder now?",func(): session_request({"op":"flush"},accept_view)))
+		btn(side,"Revoke folder access",func(): leave_game(func(): show_library();refresh_library()))
+	btn(side,"Return to library",func(): leave_game(func(): show_library();refresh_library()))
 	if trusted_images:
 		pending_images=[]
-		if not current_view.background.is_empty(): pending_images.append([current_view.background,stage_bg])
-		if not current_view.portrait.is_empty(): pending_images.append([current_view.portrait,portrait])
+		if not current_view.background.is_empty(): pending_images.append([current_view.background,stage_bg,"png"])
+		if not current_view.portrait.is_empty(): pending_images.append([current_view.portrait,portrait,"png"])
+		var next_audio:String=current_view.get("ambience","")
+		if ambience_key!=profile+":"+next_audio:
+			audio.stop()
+			ambience_key=""
+			if not next_audio.is_empty(): pending_images.append([next_audio,audio,"wav"])
 		load_next_image()
+
+func apply_decoded(item: Array,data: Dictionary) -> void:
+	if not is_instance_valid(item[1]) or not data.has("data"): return
+	var raw:=Marshalls.base64_to_raw(str(data.data))
+	if item[2]=="png" and data.get("kind")=="rgba8":
+		var w:=int(data.get("width",0))
+		var h:=int(data.get("height",0))
+		if w<1 or w>2048 or h<1 or h>2048 or raw.size()!=w*h*4: return
+		var image:=Image.create_from_data(w,h,false,Image.FORMAT_RGBA8,raw)
+		item[1].texture=ImageTexture.create_from_image(image)
+		item[1].modulate.a=0.0
+		create_tween().tween_property(item[1],"modulate:a",1.0,0.20)
+	elif item[2]=="wav" and data.get("kind")=="pcm16":
+		var rate:=int(data.get("rate",0))
+		var channels:=int(data.get("channels",0))
+		if rate<8000 or rate>48000 or channels<1 or channels>2 or raw.size()==0 or raw.size()>4*1024*1024 or raw.size()%(channels*2)!=0 or raw.size()>rate*channels*2*60: return
+		var sound:=AudioStreamWAV.new()
+		sound.format=AudioStreamWAV.FORMAT_16_BITS
+		sound.mix_rate=rate
+		sound.stereo=channels==2
+		sound.data=raw
+		sound.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		sound.loop_end=int(raw.size()/(channels*2))
+		audio.stream=sound
+		ambience_key=profile+":"+str(item[0])
+		audio.play()
 
 func load_next_image() -> void:
 	if pending_images.is_empty(): return
 	var item: Array=pending_images.pop_front()
-	invoke("trusted-image",[profile,item[0]],null,func(data):
-		var image:=Image.new()
-		if image.load_png_from_buffer(Marshalls.base64_to_raw(data))==OK and is_instance_valid(item[1]):
-			item[1].texture=ImageTexture.create_from_image(image)
+	var key:=profile+":"+str(item[0])
+	if asset_cache.has(key):
+		apply_decoded(item,asset_cache[key])
 		load_next_image()
+		return
+	if not FileAccess.file_exists(decoder_path):
+		ui_log("asset-decode","worker not found")
+		pending_images.clear()
+		return
+	invoke("asset-source",[profile,item[0]],null,func(data):
+		busy=true
+		worker=Thread.new()
+		var err:=worker.start(_run_decoder.bind(item,key,str(data)))
+		if err!=OK:
+			busy=false
+			ui_log("asset-decode","worker start failed")
+			load_next_image()
 	)
+
+func _run_decoder(item: Array,key: String,encoded: String) -> void:
+	var process:=OS.execute_with_pipe(decoder_path,PackedStringArray(),true)
+	var body:=""
+	if not process.is_empty():
+		var pipe:FileAccess=process.stdio
+		pipe.store_line(JSON.stringify({"kind":item[2],"data":encoded}))
+		pipe.flush()
+		body=pipe.get_line()
+		if OS.is_process_running(process.pid): OS.kill(process.pid)
+	_decode_finished.call_deferred(item,key,body)
+
+func _decode_finished(item: Array,key: String,body: String) -> void:
+	worker.wait_to_finish()
+	worker=null
+	busy=false
+	var data:Variant=JSON.parse_string(body) if body.length()<=24*1024*1024 else null
+	if data is Dictionary and data.has("data") and data.data is String:
+		var size:int=data.data.length()
+		if cache_bytes+size>32*1024*1024: asset_cache.clear();cache_bytes=0
+		if size<=32*1024*1024:
+			asset_cache[key]=data
+			cache_bytes+=size
+		apply_decoded(item,data)
+		ui_log("asset-decode","ok")
+	else: ui_log("asset-decode","rejected or disconnected")
+	load_next_image()
 
 func integration_install() -> void:
 	command_queue=["town","people","social"]
@@ -576,11 +761,9 @@ func integration_install() -> void:
 func integration_next() -> void:
 	if command_queue.is_empty():
 		invoke("activate",["sample.people.harbor","0"],{"sample.social":"*"},func(_v):
-			invoke("play",[],{"commands":[]},func(data):
-				profile=data.profile
-				current_view=data.view
-				render_game()
-				assert(current_view.location=="Harbor Station" or not current_view.location.is_empty())
+			session_request({"op":"open"},func(data):
+				accept_view(data)
+				assert(not current_view.location.is_empty())
 				assert(current_view.actions.size()>0)
 				integration_play()
 			)
@@ -595,16 +778,28 @@ func integration_play() -> void:
 		{"op":"start","activity":"sample.social.chat","partner":"sample.people.alma"},
 		{"op":"choose","choice":"kind"}
 	]
-	invoke("play",[],{"profile":profile,"commands":trace,"save_as":"ui_smoke"},func(data):
-		current_view=data.view
-		render_game()
-		assert(data.view.state.session!=null)
-		assert(not data.view.speaker.is_empty())
-		assert(data.view.actions.size()>0)
-		var saved: Dictionary=data.saved
-		invoke("play",[],{"profile":profile,"base_slot":saved.name,"base_digest":saved.sha256,"commands":[]},func(restored):
-			assert(restored.view.state==current_view.state)
-			print("Dating frontend integration smoke: native install, activation, dialogue, save and restore passed")
+	integration_step(trace,live_pipe.pid)
+
+func integration_step(trace: Array,pid: int) -> void:
+	if not trace.is_empty():
+		var c:Dictionary=trace.pop_front()
+		session_request({"op":"command","command":c},func(data):
+			assert(live_pipe.pid==pid)
+			accept_view(data)
+			integration_step(trace,pid)
+		)
+		return
+	assert(journal_count==3)
+	assert(current_view.state.session!=null)
+	session_request({"op":"save","slot":"ui_smoke"},func(data):
+		var saved:Dictionary=data.saved
+		var state:Dictionary=data.view.state
+		stop_live()
+		session_request({"op":"open","slot":saved.name,"digest":saved.sha256},func(restored):
+			assert(restored.view.state==state)
+			assert(restored.journal_count==3)
+			stop_live()
+			print("Dating frontend integration smoke: persistent native dialogue, save and restore passed")
 			get_tree().quit(0)
 		)
 	)

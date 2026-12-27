@@ -9,7 +9,7 @@ std::int64_t num(const Json& v,std::int64_t lo=-lim,std::int64_t hi=lim){return 
 void text(const Json& j,std::size_t max=512){auto& s=str(j);if(s.empty()||script::unicode_length(s)>max)throw Error("life text budget");}
 void id(const Json& j){require_id(str(j));}
 bool includes(const Json::Array& a,const Json& j){return std::find(a.begin(),a.end(),j)!=a.end();}
-void asset(const Json& j){auto& s=str(j);if(!s.starts_with("assets/")||!s.ends_with(".png")||!valid_doc_name(s.substr(0,s.size()-4)+".json"))throw Error("presentation asset path");}
+void asset(const Json& j,std::string_view suffix=".png"){auto& s=str(j);if(!s.starts_with("assets/")||!s.ends_with(suffix)||!valid_doc_name(s.substr(0,s.size()-4)+".json"))throw Error("presentation asset path");}
 void role(const Json& j){auto& s=str(j);if(s!="player"&&s!="partner")throw Error("life role");}
 }
 Selector read_selector(const Json& j){
@@ -143,10 +143,11 @@ LifeContent::LifeContent(const RuntimeWorld& w,const LifeDocuments& docs){
  }
  std::set<std::string> presented;
  for(auto& [id,s]:records("presentation")){
-  fields(s,{"id","entity","name"},{"portrait","background","expressions","color"});text(s.at("name"));
+  fields(s,{"id","entity","name"},{"portrait","background","expressions","color","ambience"});text(s.at("name"));
   auto entity=str(s.at("entity"));
   if(!w.data.tags.contains(entity)||w.data.owner_of(entity)!=owner(id)||!presented.insert(entity).second)throw Error("presentation owner or duplicate");
   for(auto k:{"portrait","background"})if(auto p=s.get(k))asset(*p);
+  if(auto p=s.get("ambience"))asset(*p,".wav");
   if(auto p=s.get("expressions")){
    auto& expr=p->as<Json::Object>();if(expr.size()>32)throw Error("expression budget");
    for(auto& [k,v]:expr){require_id(k);asset(v);}
@@ -165,6 +166,7 @@ void validate_assets(const ProfileContent& p,const Pack& pack){
  for(auto& [owner,doc]:p.life)for(auto& presentation:doc.at("presentation").as<Json::Array>()){
   auto check=[&](const Json& j){asset(j);if(!pack.contains("mods/"+owner+"/"+str(j)))throw Error("missing presentation asset");};
   for(auto k:{"portrait","background"})if(auto j=presentation.get(k))check(*j);
+  if(auto j=presentation.get("ambience")){asset(*j,".wav");if(!pack.contains("mods/"+owner+"/"+str(*j)))throw Error("missing presentation audio");}
   if(auto j=presentation.get("expressions"))for(auto& [k,v]:j->as<Json::Object>())check(v);
  }
 }

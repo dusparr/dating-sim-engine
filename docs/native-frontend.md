@@ -2,9 +2,8 @@
 
 ## Windows launch and manual validation
 
-Install local MSVC/CMake, OpenSSL Crypto, SQLite3, libcurl and Python. The
-optional Godot frontend uses a trusted Godot 4.x installation (developed with
-4.8). Use patched dependencies and libcurl with working platform CA trust (a
+Install local MSVC/CMake, OpenSSL Crypto, SQLite3, libcurl, zlib (1.2.9 or later) and Python. The
+optional Godot frontend uses a trusted Godot 4.8 installation. Use patched dependencies and libcurl with working platform CA trust (a
 local CA bundle may be required by the selected Windows libcurl build). No
 runner, workflow, binary release, or artifact hosting is needed.
 
@@ -16,16 +15,11 @@ C:\Godot\Godot.exe --path presentation -- --manager "$PWD\build\Debug\dating_man
 ```
 
 The toolchain must already be installed with the matching libraries. Alternatively
-supply -OpenSSLRoot, -SQLiteRoot and -CurlRoot. Do not configure automatic
+supply -OpenSSLRoot, -SQLiteRoot, -CurlRoot and -ZlibRoot. Do not configure automatic
 dependency downloads if offline operation is required. The UI Settings page
 allows a trusted player to select the native executable path and private
 library folder. Mods cannot change either. Native code handles the gameplay,
-SQLite, pack validation, profile activation and saved journals. Godot passes
-bounded JSON request files to the fixed host executable, without invoking a
-shell. Network and host commands run on a background worker. The frontend
-replays the bounded journal against the pinned profile on each interaction;
-this is a functional prototype, not a high-performance persistent native game
-object or a fully audited final presentation.
+SQLite, pack validation, profile activation and saved journals. Godot passes bounded JSON requests to the fixed native host executable, without invoking a shell. Library/network commands use background workers; a persistent child process retains the active game and a pinned profile. One action per JSON-line request, not a replay per click. Save validation still replays the journal. The game retains the existing 1,024-command journal limit. A disconnected session must be reopened from a saved slot. Close/save before switching profiles, settings or library; simultaneous external library administration is not supported.
 
 ### What to test manually
 
@@ -53,14 +47,36 @@ object or a fully audited final presentation.
 7. Test an incorrect path or missing dependency. Open Debug logs from the top
    bar and review both successful and failed operations.
 
-The player can optionally enable trusted PNG artwork in Settings. The native
-host checks named PNG entries, encoded size (4 MiB), header and dimensions
-(2048x2048), then Godot decodes them. Keep that option **off for downloaded or
-untrusted content** until decoding is isolated and reviewed. The fallback uses
-defined character/location names and colors. Audio, animation production,
-persistent native session integration, vault folder authorization/flush UI,
-accessibility/pixel inspection and Windows desktop tests remain future work.
-The Python prototype retains its own explicit vault controls.
+### Session storage and artwork
+
+Settings > Allow data folder grants one next session access to a dedicated
+existing directory. Confirm the grant, then open a new game or restore a
+vault-bearing save. The grant is consumed, never persisted. Every mod has the
+same bounded shared storage API. Only Write mod data (with a second explicit
+confirmation) flushes changes; saving the game does not. Revoking access
+ends the session. Restore requires the selected vault to match either the
+saved initial or replayed final snapshot. External changes after opening
+block flush. No raw folder path is exposed to mods.
+
+Settings > Enable bounded PNG and WAV asset decoding is off by default.
+The host reads named immutable profile entries, up to 4 MiB each; a separate
+trusted dating_decode executable receives only bytes and a format selector.
+Godot receives raw RGBA8 or PCM16, validates dimensions and sample lengths,
+and constructs the texture or audio stream. No Godot resource files or encoded
+image/audio loaders are used by this path. Static noninterlaced 8-bit gray,
+gray+alpha, RGB and RGBA PNG up to 2048x2048 and PCM16 mono/stereo WAV
+(8-48 kHz, up to 60 seconds, subject to byte cap) are supported. Other formats
+fail closed. The worker has bounded input, output, memory and CPU limits
+(POSIX rlimits; Windows Job Object); this is **process separation and resource
+limiting, not an OS filesystem/network sandbox**. Keep decoding disabled
+for untrusted content until platform isolation and audits are complete.
+
+Presentation supports cinematic or compact view, dialogue font size, cross
+fade into displayed images, dialogue fade, and optional location ambience.
+No mod code can instantiate GUI nodes. The cache retains at most 32 MiB of
+encoded raw responses per UI instance and discards it on capacity overflow.
+The Python reference frontend validates the ambience field but does not play it.
+Desktop accessibility/pixel inspection and Windows execution remain manual tasks.
 
 ## Debugging
 

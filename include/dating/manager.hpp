@@ -54,6 +54,7 @@ public:
  void forget_save(std::string_view name);
  void remove_package(std::string_view digest);
  Json cleanup(bool apply=false);
+ std::string asset_blob(std::string_view profile,std::string_view entry)const;
  std::string trusted_png(std::string_view profile,std::string_view entry)const;
 
  // Explicit trusted-host save slots; preserve the original compiled profile.

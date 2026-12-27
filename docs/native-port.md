@@ -6,7 +6,7 @@ The C++20 engine is now a headless gameplay candidate, running existing packed c
 
 Windows 10/11 is the primary deployment target; Linux remains a development/test target. The native Windows vault backend has been implemented, but has not been compiled or run on Windows yet.
 
-Requirements: C++20 compiler, OpenSSL development library (libcrypto), SQLite3 development library (3.35+), libcurl development library, Python 3 for parity fixtures; CMake 3.20+ for the normal build.
+Requirements: C++20 compiler, OpenSSL development library (libcrypto), SQLite3 development library (3.35+), libcurl development library, zlib development library (1.2.9+), Python 3 for parity fixtures; CMake 3.20+ for the normal build.
 
 ```sh
 cmake -S . -B build
@@ -14,13 +14,13 @@ cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-On Windows, from Developer PowerShell for Visual Studio, with locally installed compatible OpenSSL, SQLite3 and libcurl development packages:
+On Windows, from Developer PowerShell for Visual Studio, with locally installed compatible OpenSSL, SQLite3, libcurl and zlib development packages:
 
 ```powershell
-.\tools\native_check.ps1 -OpenSSLRoot "C:\path\to\openssl" -SQLiteRoot "C:\path\to\sqlite" -CurlRoot "C:\path\to\curl"
+.\tools\native_check.ps1 -OpenSSLRoot "C:\path\to\openssl" -SQLiteRoot "C:\path\to\sqlite" -CurlRoot "C:\path\to\curl" -ZlibRoot "C:\path\to\zlib"
 ```
 
-If a local vcpkg toolchain and matching OpenSSL, SQLite3 and libcurl packages are already installed, pass the toolchain instead:
+If a local vcpkg toolchain and matching OpenSSL, SQLite3, libcurl and zlib packages are already installed, pass the toolchain instead:
 
 ```powershell
 .\tools\native_check.ps1 -ToolchainFile "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
@@ -110,7 +110,7 @@ The host, not a mod, chooses the local pack path. SHA-256 validates consistency 
 
 The native gameplay candidate validates and executes the shared-write playable Game policy, not the Python standalone strict-owner World or legacy EventRegistry modes. All enabled mods can change validated game state, but cannot mutate arbitrary host state. Unknown and reserved integer namespaces are not writable. Derived relationship tag updates use source grants, and tag cascades and interruptions are bounded. A command stages the entire game state and commits only on success. Native save/restore serializes the version-2 journal as bounded JSON, computes the same canonical content fingerprint using the actual opened package's SHA-256, checks the fingerprint before replay, and validates every command. The trusted native manager provides named save slots bound to their exact compiled profile and validates/replays save bytes before atomically publishing slot metadata. A direct replay caller is responsible for its own trusted output path; there is no automatic mod-facing file write. This is compatibility/integrity checking, not a cryptographic signature for an untrusted save. Native restores that require vault data need explicit authorization and replay from the saved initial snapshot without disk writes. The production presentation remains unfinished.
 
-The native vault accepts an explicitly approved initial snapshot through a trusted host method before the first command. The script VM cannot authorize itself, access any path or flush a file. Successful commands stage shared data; a separate trusted host must explicitly flush via DataVault::write with its expected previous snapshot. The POSIX file service pins the approved directory and checks its identity, denies symlink/hardlink/special-file targets, uses bounded JSON and atomic replacement, and detects stale expected snapshots. The Windows backend accepts a dedicated existing absolute folder on a local NTFS/ReFS drive only. It rejects UNC, device, drive-relative, traversal, alternate-stream and ambiguous paths, substituted folder roots and reparse-point ancestors (including junctions), then opens each directory component using a pinned parent handle without following reparse points. It checks volume and 128-bit file identities, denies special and hard-linked data files, limits reads, and writes a flushed random staging file with handle-relative replacement. Unsupported or inaccessible paths fail closed. See the Microsoft API references for [NtCreateFile](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-ntcreatefile), [FILE_ID_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info) and [FILE_RENAME_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info). The Python desktop currently owns the folder picker and flush UI; it does not yet use this native backend. These checks are not a cross-process locking protocol, comprehensive power-loss durability guarantee or proof against local filesystem races. Keep a dedicated mod-data folder. Windows-native compilation and runtime verification are pending.
+The native vault accepts an explicitly approved initial snapshot through a trusted host method before the first command. The script VM cannot authorize itself, access any path or flush a file. Successful commands stage shared data; a separate trusted host must explicitly flush via DataVault::write with its expected previous snapshot. The POSIX file service pins the approved directory and checks its identity, denies symlink/hardlink/special-file targets, uses bounded JSON and atomic replacement, and detects stale expected snapshots. The Windows backend accepts a dedicated existing absolute folder on a local NTFS/ReFS drive only. It rejects UNC, device, drive-relative, traversal, alternate-stream and ambiguous paths, substituted folder roots and reparse-point ancestors (including junctions), then opens each directory component using a pinned parent handle without following reparse points. It checks volume and 128-bit file identities, denies special and hard-linked data files, limits reads, and writes a flushed random staging file with handle-relative replacement. Unsupported or inaccessible paths fail closed. See the Microsoft API references for [NtCreateFile](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/wdm/nf-wdm-ntcreatefile), [FILE_ID_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info) and [FILE_RENAME_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info). The Godot desktop now exposes a one-session grant and explicit flush UI using this native backend. The Python desktop retains its own reference file service. These checks are not a cross-process locking protocol, comprehensive power-loss durability guarantee or proof against local filesystem races. Keep a dedicated mod-data folder. Windows-native compilation and runtime verification are pending.
 
 The native parser and VM are new implementations, not audited security boundaries. Sanitizer tests, deterministic mutation smoke tests and parity cases are evidence, not comprehensive proof of memory safety or exact compatibility. Production needs process isolation, resource/time limits, fuzzing, reviewed parsers and asset-decoder limits before treating untrusted downloaded content as safe.
 
@@ -127,9 +127,8 @@ remains independently usable.
 
 1. Run real Windows builds and public GitHub transport tests; review provider API
    integrations and account consent. Nexus/LoversLab currently use browser-authorized import.
-2. Replace the prototype command-journal replay bridge with a persistent native
-   session; integrate the player-approved storage picker and safe flush.
-3. Isolate image/audio decoding before enabling downloaded artwork by default.
+2. Validate the persistent session and folder-authorization controls in Windows.
+3. Add OS-level filesystem/network isolation and independent decoder review before enabling downloaded artwork by default.
 4. Expand performance profiling, fuzzing and security review; verify the UI on
    actual Windows desktop hardware.
 

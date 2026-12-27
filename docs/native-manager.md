@@ -159,3 +159,28 @@ format change is introduced. Saves still use the preexisting v2 journal format a
 - No total disk quota, automatic garbage collection, signed publisher authentication, general third-party archive extraction or production OS sandbox yet. Named loadouts, explicit removal, reviewed cleanup, GitHub download and the desktop prototype are implemented; see the separate frontend guide. Keep the root private and use
   trusted test content until platform and security reviews are completed.
   The Python reference desktop remains separate.
+
+## Persistent session protocol (trusted UI only)
+
+Launch `dating_manager LIBRARY session`. Send one UTF-8 JSON object per line
+(up to 64 KiB) and receive one JSON response per line. Each response has
+`ok` and either `data` or a generic `error`; detailed rejection is in debug logs.
+Only the trusted UI may use this protocol; no mod has access to process pipes.
+
+- `{"op":"open"}`: load active pinned profile; optionally supply a player-approved
+  `vault_folder`. Restore with `slot`, `digest` and (if required) fresh folder consent.
+- `{"op":"command","command":{"op":"wait","minutes":1}}`: execute one engine action
+  transactionally, retaining the resulting state. Failed commands do not commit.
+- `{"op":"view"}`: inspect the current view, journal length and vault status.
+- `{"op":"save","slot":"my_save"}`: explicitly persist the v2 game journal.
+- `{"op":"flush"}`: explicitly write staged shared vault data, using expected disk state.
+- `{"op":"close"}`: exit without automatic save or flush.
+
+Session actions are logged without raw payloads or vault data. Game state is
+in-memory between calls; save replay remains bounded and compatible. The
+trust boundary is the fixed host executable and its parent UI, not a local
+authentication service. Do not expose the pipe or host commands to mods.
+
+`asset-source PROFILE_SHA ENTRY` provides an encoded data-only PNG/WAV blob to
+the trusted UI. Decoding is performed by a distinct bounded executable, not
+by the gameplay session.

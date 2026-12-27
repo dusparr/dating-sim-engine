@@ -142,11 +142,12 @@ def read_content(world,documents):
         for es in choice_effects.values():
             for e in group(es,16):check(e)
     for p in records["presentation"].values():
-        fields(p,("id","entity","name"),("portrait","background","expressions","color"))
+        fields(p,("id","entity","name"),("portrait","background","expressions","color","ambience"))
         if p["entity"] not in world.owners or world.owners[p["entity"]]!=owners[p["id"]]:raise ValueError("presentation owner")
         text(p["name"])
         for k in ("portrait","background"):
             if k in p:asset_path(p[k])
+        if "ambience" in p:asset_path(p["ambience"],".wav")
         if "expressions" in p:
             if not isinstance(p["expressions"],dict) or len(p["expressions"])>32:raise ValueError("expressions")
             for key,path in p["expressions"].items():identifier(key);asset_path(path)
@@ -161,7 +162,7 @@ def read_content(world,documents):
         number(start["tick"],0,10**9)
     return records,owners
 
-def asset_path(p):
-    if not isinstance(p,str) or not p.startswith("assets/") or not p.endswith(".png"):raise ValueError("PNG asset path")
+def asset_path(p,suffix=".png"):
+    if not isinstance(p,str) or not p.startswith("assets/") or not p.endswith(suffix):raise ValueError("presentation asset path")
     safe_name(p[:-4]+".json")
     return p

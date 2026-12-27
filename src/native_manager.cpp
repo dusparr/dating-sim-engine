@@ -1,6 +1,7 @@
 #include "dating/manager.hpp"
 #include "dating/detail/cli.hpp"
 #include "dating/detail/debug_log.hpp"
+#include "dating/detail/session_host.hpp"
 #include <openssl/evp.h>
 #include <optional>
 #include <array>
@@ -43,9 +44,10 @@ DATING_CLI_MAIN{
    return 2;
   }
   auto cmd=detail::cli_ascii(argv[2]);operation=cmd;
+  if(argc==3&&cmd=="session"){log_root=argv[1];return detail::serve_session(log_root);}
   bool valid=(argc==3&&(cmd=="list"||cmd=="refresh"||cmd=="active"||cmd=="snapshot"||cmd=="plan"||cmd=="saves"||cmd=="registry"||cmd=="remote-plan"||cmd=="remote-install"||cmd=="provider-link"||cmd=="loadouts"||cmd=="cleanup-preview"||cmd=="cleanup"||cmd=="play"))||
              (argc==4&&(cmd=="install"||cmd=="pack-install"||cmd=="versions"||cmd=="dependents"||cmd=="save"||cmd=="restore"||cmd=="export-save"||cmd=="registry-refresh"||cmd=="remember"||cmd=="use-loadout"||cmd=="forget-loadout"||cmd=="forget-save"||cmd=="remove"))||
-             (argc==5&&(cmd=="activate"||cmd=="import-save"||cmd=="trusted-image"));
+             (argc==5&&(cmd=="activate"||cmd=="import-save"||cmd=="trusted-image"||cmd=="asset-source"));
   if(!valid)throw Error("invalid manager command");
   log_root=argv[1];detail::debug_log(log_root,operation,"begin","");ModManager manager(argv[1]);Json result;
   if(cmd=="list")result=installed_summaries(manager.installed());
@@ -98,8 +100,8 @@ DATING_CLI_MAIN{
    if(auto name=request.get("save_as"))out.emplace("saved",manager.save_game(name->as<std::string>(),profile,game).summary());
    result=Json(std::move(out));
   }
-  else if(cmd=="trusted-image"){
-   auto raw=manager.trusted_png(detail::cli_ascii(argv[3]),detail::cli_ascii(argv[4]));
+  else if(cmd=="trusted-image"||cmd=="asset-source"){
+   auto raw=cmd=="trusted-image"?manager.trusted_png(detail::cli_ascii(argv[3]),detail::cli_ascii(argv[4])):manager.asset_blob(detail::cli_ascii(argv[3]),detail::cli_ascii(argv[4]));
    std::string base64(4*((raw.size()+2)/3)+1,'\0');auto n=EVP_EncodeBlock(reinterpret_cast<unsigned char*>(base64.data()),reinterpret_cast<const unsigned char*>(raw.data()),static_cast<int>(raw.size()));
    if(n<0)throw Error("image encoding");
    base64.resize(static_cast<std::size_t>(n));result=Json(std::move(base64));

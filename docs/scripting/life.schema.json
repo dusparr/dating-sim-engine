@@ -900,6 +900,11 @@
             "maxLength": 240,
             "pattern": "^assets/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.png$"
           },
+          "ambience": {
+            "type": "string",
+            "maxLength": 240,
+            "pattern": "^assets/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\\.wav$"
+          },
           "expressions": {
             "type": "object",
             "maxProperties": 32,

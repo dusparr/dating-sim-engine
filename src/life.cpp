@@ -377,7 +377,7 @@ Json LifeGame::player_view()const{
  }
  for(auto& [id,s]:content_->records("stats"))stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",stat(player,id)}});
  for(auto& [id,s]:content_->records("items"))if(auto count=item_count(player,id);count)stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",Json(count)}});
- return Json(Json::Object{{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
+ return Json(Json::Object{{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"ambience",Json(image(current,"ambience"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
 }
 void LifeGame::execute(const Json& c,Fuel& fuel){
  auto op=str(c.at("op"));

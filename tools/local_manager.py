@@ -123,6 +123,9 @@ def game_from_pack(path,start,seed=0):
                 for name in [presentation[k] for k in ("portrait","background") if k in presentation]+list(presentation.get("expressions",{}).values()):
                     asset_path(name)
                     if prefix+name not in p.entries:raise ValueError("missing presentation image")
+                if "ambience" in presentation:
+                    name=asset_path(presentation["ambience"],".wav")
+                    if prefix+name not in p.entries:raise ValueError("missing presentation audio")
         resolved=resolve(manifests,{m["id"]:m["version"] for m in manifests})
         if set(resolved)!=seen:raise ValueError("profile dependencies")
     # All loaded mods share validated game-state permissions. External storage is disabled until authorized by the host.

@@ -115,7 +115,7 @@ def main():
         parser.error("on Windows, first build with CMake/MSVC, then pass --build-dir; see docs/native-port.md")
     with tempfile.TemporaryDirectory(prefix="dating-native-", dir=args.temp_root) as tmp:
         tmp = Path(tmp).absolute()
-        names = ("native_core_test", "discovery_test", "dating_inspect", "native_game_test", "native_script_driver", "dating_replay", "dating_manager", "native_save_host_test", "native_registry_host_test")
+        names = ("native_core_test", "discovery_test", "dating_inspect", "native_game_test", "native_script_driver", "dating_replay", "dating_manager", "native_save_host_test", "native_registry_host_test", "dating_decode")
         if args.build_dir:
             base = args.build_dir.resolve()
             suffix = ".exe" if os.name == "nt" else ""
@@ -125,7 +125,7 @@ def main():
                     if path.is_file():
                         return path
                 raise FileNotFoundError(f"missing CMake executable {name+suffix} in {base/args.config} or {base}")
-            test, discovery, exe, game, script, replay, native_manager, save_host, registry_host = map(find, names)
+            test, discovery, exe, game, script, replay, native_manager, save_host, registry_host, decoder = map(find, names)
         else:
             flags = ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
                      "-I", REPO/"include", "-g", "-O1"]
@@ -134,10 +134,10 @@ def main():
             sqlite_link = [args.sqlite_library.resolve()] if args.sqlite_library else ["-lsqlite3"]
             if args.sanitize:
                 flags += ["-fsanitize=undefined", "-fno-sanitize-recover=all"]
-            sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name not in ("native_inspect.cpp", "native_replay.cpp", "native_manager.cpp", "manager.cpp", "manager_files.cpp", "registry.cpp"))
+            sources = sorted(s for s in (REPO/"src").glob("*.cpp") if s.name not in ("native_inspect.cpp", "native_replay.cpp", "native_manager.cpp", "manager.cpp", "manager_files.cpp", "registry.cpp", "native_decode.cpp"))
             run(args.cxx, *flags, "-c", *sources, cwd=tmp)
             objects = sorted(tmp.glob("*.o"))
-            test, discovery, exe, game, script, replay, native_manager, save_host, registry_host = (tmp/name for name in names)
+            test, discovery, exe, game, script, replay, native_manager, save_host, registry_host, decoder = (tmp/name for name in names)
             for source, target in [(REPO/"tests/native_core.cpp", test), (REPO/"src/native_inspect.cpp", exe), (REPO/"tests/native_game.cpp", game), (REPO/"tests/native_script_driver.cpp", script), (REPO/"src/native_replay.cpp", replay)]:
                 run(args.cxx, *flags, source, *objects, "-lcrypto", "-o", target)
             run(args.cxx, *flags, "-c", REPO/"src/manager.cpp", REPO/"src/manager_files.cpp", REPO/"src/registry.cpp", cwd=tmp)
@@ -146,6 +146,7 @@ def main():
             run(args.cxx, *flags, REPO/"tests/native_save_host.cpp", *management, *objects, "-lcrypto", "-lcurl", *sqlite_link, "-o", save_host)
             run(args.cxx, *flags, REPO/"tests/native_registry_host.cpp", *management, *objects, "-lcrypto", "-lcurl", *sqlite_link, "-o", registry_host)
             run(args.cxx, *flags, REPO/"tests/discovery.cpp", "-o", discovery)
+            run(args.cxx, *flags, REPO/"src/native_decode.cpp", tmp/"json.o", "-lcrypto", "-lz", "-o", decoder)
         run(test)
         run(discovery)
         print("Existing C++ discovery test passed", flush=True)
@@ -174,6 +175,8 @@ def main():
         approved.mkdir()
         run(save_host, tmp/"native-manager-日本語", approved)
         run(registry_host, tmp/"registry-host", ROOT)
+        from tools.native_session_check import run_checks
+        run_checks(native_manager, decoder, tmp/"live-session-host", ROOT)
         if args.godot:
             run(args.godot.resolve(), "--headless", "--path", REPO/"presentation", "--", "--manager", native_manager, "--library", tmp/"godot-ui-library", "--integration-smoke", timeout=120)
         ticks = [0, 479, 480, 719, 720, 735, 1079, 1080, 5*1440+480, 6*1440+480, 7*1440+480]
