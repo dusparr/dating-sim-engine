@@ -8,6 +8,7 @@ from tools.placement import candidates
 from tools.life_api import LifeAPI
 from tools.safe_script import Fuel,run_script,validate_export
 from tools.mod_storage import snapshot
+from tools.conditions import evaluate
 
 class Game:
     MAX_COMMANDS=1024
@@ -20,14 +21,17 @@ class Game:
         self.export_programs={k:validate_export(e["source"]) for k,e in self.data["exports"].items()}
         self.start_id=start
         self.seed=seed
+        documents={owner:{k:v for k,v in doc.items() if k not in ("quests","panels") or v} for owner,doc in documents.items()}
         self.fingerprint=hashlib.sha256(json.dumps(["shared-game-writes-v1",definitions,documents,seed,profile_identity,{k:sorted(v) for k,v in permissions.items()},{k:sorted(v) for k,v in self.dependencies.items()}],sort_keys=True,separators=(",",":")).encode()).hexdigest()
         spec=self.data["starts"][start]
         self.player=spec["player"]
         self.values={}; self.relations={};self.items={};self.appointments={};self.session=None;self.last_minigame=None
         self.serial=0;self.journal=[];self.last_trace=[];self.vault_initial=None;self.vault_data=None
+        self.history=[];self.quest_visible=set();self.quest_progress=set()
         self.world.positions[self.player]=spec["location"]
         self.world.advance(spec["tick"],[self.player])
         if not self._can_enter(spec["location"]):raise ValueError("ineligible starting location")
+        self._update_quests()
     @property
     def tick(self):return self.world.tags.now
     @property
@@ -129,13 +133,51 @@ class Game:
         return next((k for k,p in self.appointments.items() if p["activity"]==activity and p["partner"]==partner and p["location"]==self.location and p["tick"]<=self.tick<p["tick"]+30 and not p["used"]),None)
     def calendar(self):
         return [dict(p,id=k,status="completed" if p["used"] else "upcoming" if self.tick<p["tick"] else "due" if self.tick<p["tick"]+30 else "missed") for k,p in sorted(self.appointments.items())]
+    def _condition(self,cond):
+        return evaluate(cond,self.world.tags,self.world.state,{"player":self.player})
+    def _update_quests(self):
+        for key,q in self.data["quests"].items():
+            if key not in self.quest_visible and ("visible_if" not in q or self._condition(q["visible_if"])):
+                self.quest_visible.add(key)
+            if key in self.quest_visible:
+                for index,o in enumerate(q["objectives"]):
+                    if (key,index) not in self.quest_progress and self._condition(o["condition"]):
+                        self.quest_progress.add((key,index))
+    def _history_line(self,kind,speaker,text):
+        if text:
+            self.history.append(dict(kind=kind,speaker=speaker,text=text,tick=self.tick))
+            self.history=self.history[-64:]
+    def journal_view(self):
+        quests=[]
+        for key,q in sorted(self.data["quests"].items()):
+            if key in self.quest_visible:
+                objectives=[dict(text=o["text"],completed=(key,i) in self.quest_progress) for i,o in enumerate(q["objectives"])]
+                quests.append(dict(id=key,name=q["name"],description=q["description"],objectives=objectives,
+                                   completed=all(o["completed"] for o in objectives)))
+        panels=[]
+        for key,p in sorted(self.data["panels"].items()):
+            if "visible_if" in p and not self._condition(p["visible_if"]):continue
+            rows=[]
+            for r in p["rows"]:
+                kind=r["kind"]
+                val=r["value"] if kind=="text" else self.world.state.get(r["key"],0) if kind=="state" else self.stat(self.player,r["id"]) if kind=="stat" else self.item_count(self.player,r["id"])
+                rows.append(dict(label=r["label"],value=val))
+            panels.append(dict(id=key,name=p["name"],rows=rows))
+        return dict(history=[dict(h,speaker=self.name(h["speaker"])) for h in self.history],quests=quests,panels=panels)
     def command(self,op,**args):
         # Only explicitly registered host commands may enter the replay journal.
         if len(self.journal)>=self.MAX_COMMANDS:raise ValueError("session journal full")
         methods={"travel":self._travel,"wait":self._wait,"book":self._book,"start":self._start,"choose":self._choose,"resolve":self._resolve}
         if op not in methods:raise ValueError("unknown command")
         working=deepcopy(self);working.last_trace=[];working._script_fuel=Fuel()
+        if op=="choose" and working.session:
+            choice=args.get("choice")
+            caption=next((c["text"] for c in working.choices() if c["id"]==choice),choice)
+            working._history_line("choice",working.player,caption)
         getattr(working,methods[op].__name__)(**args)
+        if working.session and op in ("start","choose"):
+            working._history_line("line",working.session["partner"],working.dialogue_text())
+        working._update_quests()
         del working._script_fuel
         working.journal.append({"op":op,"args":deepcopy(args)})
         self.__dict__.update(working.__dict__)

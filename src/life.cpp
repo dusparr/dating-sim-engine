@@ -29,6 +29,7 @@ LifeGame::LifeGame(const ProfileContent& p,std::string_view start_id,std::int64_
  auto& s=content_->record("starts",start_id);player=str(s.at("player"));
  world.positions[player]=str(s.at("location"));world.advance(num(s.at("tick"),0,lim),{player});
  if(!can_enter(str(s.at("location"))))throw Error("ineligible starting location");
+ update_quests();
 }
 void LifeGame::append_trace(Trace t){
  if(t.size()>1024-trace_.size())throw Error("command trace budget");
@@ -331,6 +332,25 @@ Json LifeGame::snapshot()const{
   {"stats",Json(std::move(stats))},{"relationships",Json(std::move(rels))},{"items",Json(std::move(items))},{"calendar",calendar()},{"session",std::move(sess)},
   {"choices",strings(choices())},{"dialogue",Json(dialogue_text())},{"active",strings(active)},{"suspended",strings(suspended)},{"last_minigame",last_minigame_},{"trace",Json(trace_)}});
 }
+bool LifeGame::condition(const Json& c)const{return evaluate_condition(c,world.data.tags,world.state,{{"player",player}});}
+void LifeGame::update_quests(){
+ for(auto& [id,q]:content_->records("quests")){
+  if(!quest_visible_.contains(id)&&(!q.get("visible_if")||condition(q.at("visible_if"))))quest_visible_.insert(id);
+  if(!quest_visible_.contains(id))continue;
+  std::size_t i=0;for(auto& o:q.at("objectives").as<Json::Array>()){
+   StatePair key{id,std::to_string(i++)};if(!quest_progress_.contains(key)&&condition(o.at("condition")))quest_progress_.insert(std::move(key));
+  }
+ }
+}
+void LifeGame::history_line(std::string kind,std::string speaker,std::string line){
+ if(line.empty())return;
+ if(history_.size()>=64)history_.erase(history_.begin());
+ history_.emplace_back(Json::Object{{"kind",Json(std::move(kind))},{"speaker",Json(std::move(speaker))},{"text",Json(std::move(line))},{"tick",Json(tick())}});
+}
+Json LifeGame::diagnostics(std::string_view entity)const{
+ require_id(entity);auto metadata=world.data.tags.describe(entity);
+ return Json(Json::Object{{"entity",Json(std::string(entity))},{"owner",Json(world.data.owner_of(entity))},{"tag_info",std::move(metadata)},{"scenario",Json(start_id_)},{"state",snapshot()}});
+}
 Json LifeGame::player_view()const{
  std::map<std::string,const Json*,std::less<>> presentation;
  for(auto& [id,row]:content_->records("presentation"))presentation.emplace(str(row.at("entity")),&row);
@@ -400,7 +420,26 @@ Json LifeGame::player_view()const{
  }
  for(auto& [id,s]:content_->records("stats"))stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",stat(player,id)}});
  for(auto& [id,s]:content_->records("items"))if(auto count=item_count(player,id);count)stats.emplace_back(Json::Object{{"name",s.at("name")},{"value",Json(count)}});
- return Json(Json::Object{{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"ambience",Json(image(current,"ambience"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"contacts",Json(std::move(contacts))},{"destinations",Json(std::move(destinations))},{"appointments",Json(std::move(appointments))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
+ Json::Array quests,panels,history=history_;
+ for(auto& row:history){auto o=row.as<Json::Object>();o["speaker"]=Json(name(str(o.at("speaker"))));row=Json(std::move(o));}
+ for(auto& [id,q]:content_->records("quests"))if(quest_visible_.contains(id)){
+  Json::Array objectives;bool completed=true;std::size_t i=0;
+  for(auto& o:q.at("objectives").as<Json::Array>()){bool done=quest_progress_.contains({id,std::to_string(i++)});completed=completed&&done;objectives.emplace_back(Json::Object{{"text",o.at("text")},{"completed",Json(done)}});}
+  quests.emplace_back(Json::Object{{"id",Json(id)},{"name",q.at("name")},{"description",q.at("description")},{"objectives",Json(std::move(objectives))},{"completed",Json(completed)}});
+ }
+ for(auto& [id,p]:content_->records("panels"))if(!p.get("visible_if")||condition(p.at("visible_if"))){
+  Json::Array rows;
+  for(auto& r:p.at("rows").as<Json::Array>()){
+   auto kind=str(r.at("kind"));Json v;
+   if(kind=="text")v=r.at("value");
+   else if(kind=="state"){auto it=world.state.find(str(r.at("key")));v=Json(it==world.state.end()?std::int64_t(0):it->second);}
+   else if(kind=="stat")v=stat(player,str(r.at("id")));
+   else v=Json(item_count(player,str(r.at("id"))));
+   rows.emplace_back(Json::Object{{"label",r.at("label")},{"value",std::move(v)}});
+  }
+  panels.emplace_back(Json::Object{{"id",Json(id)},{"name",p.at("name")},{"rows",Json(std::move(rows))}});
+ }
+ return Json(Json::Object{{"history",Json(std::move(history))},{"quests",Json(std::move(quests))},{"panels",Json(std::move(panels))},{"location",Json(name(current))},{"speaker",Json(name(speaker))},{"color",Json(color(current))},{"background",Json(image(current,"background"))},{"portrait",Json(image(speaker,"portrait"))},{"ambience",Json(image(current,"ambience"))},{"actions",Json(std::move(actions))},{"people",Json(std::move(people))},{"contacts",Json(std::move(contacts))},{"destinations",Json(std::move(destinations))},{"appointments",Json(std::move(appointments))},{"stats",Json(std::move(stats))},{"state",snapshot()}});
 }
 void LifeGame::execute(const Json& c,Fuel& fuel){
  auto op=str(c.at("op"));
@@ -419,7 +458,18 @@ void LifeGame::enable_vault(const Json::Object& data){
 const Trace& LifeGame::command(const Json& c){
  if(journal_.size()>=1024||dump_json(c).size()>16384)throw Error("command journal budget");
  auto w=*this;w.trace_.clear();Fuel fuel;
- try{w.execute(c,fuel);}catch(const std::exception& e){
+ try{
+  auto op=str(c.at("op"));
+  if(op=="choose"&&session_){
+   auto choice=str(c.at("choice"));auto caption=choice;auto& s=*session_;auto& a=content_->record("activities",s.activity);
+   if(s.mini){for(auto& row:content_->record("minigames",str(a.at("minigame"))).at("choices").as<Json::Array>())if(str(row.at("id"))==choice)caption=str(row.at("text"));}
+   else if(s.node){for(auto& row:content_->dialogue(str(a.at("dialogue"))).node(*s.node).choices)if(row.id==choice)caption=row.text;}
+   w.history_line("choice",player,caption);
+  }
+  w.execute(c,fuel);
+  if(w.session_&&(op=="start"||op=="choose"))w.history_line("line",w.session_->partner,w.dialogue_text());
+  w.update_quests();
+ }catch(const std::exception& e){
   std::string where="scenario "+start_id_+" tick "+std::to_string(tick());
   if(session_)where+=" activity "+session_->activity+" node "+session_->node.value_or("-");
   throw Error(where+": "+e.what());

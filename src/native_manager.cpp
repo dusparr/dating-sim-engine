@@ -46,8 +46,8 @@ DATING_CLI_MAIN{
   auto cmd=detail::cli_ascii(argv[2]);operation=cmd;
   if(argc==3&&cmd=="session"){log_root=argv[1];return detail::serve_session(log_root);}
   bool valid=(argc==3&&(cmd=="list"||cmd=="refresh"||cmd=="active"||cmd=="snapshot"||cmd=="plan"||cmd=="preview"||cmd=="saves"||cmd=="registry"||cmd=="remote-plan"||cmd=="remote-install"||cmd=="provider-link"||cmd=="loadouts"||cmd=="cleanup-preview"||cmd=="cleanup"||cmd=="play"))||
-             (argc==4&&(cmd=="install"||cmd=="pack-install"||cmd=="versions"||cmd=="dependents"||cmd=="save"||cmd=="restore"||cmd=="export-save"||cmd=="registry-refresh"||cmd=="remember"||cmd=="use-loadout"||cmd=="forget-loadout"||cmd=="forget-save"||cmd=="remove"))||
-             (argc==5&&(cmd=="activate"||cmd=="import-save"||cmd=="trusted-image"||cmd=="asset-source"));
+             (argc==4&&(cmd=="install"||cmd=="pack-install"||cmd=="versions"||cmd=="dependents"||cmd=="save"||cmd=="restore"||cmd=="export-save"||cmd=="registry-refresh"||cmd=="remember"||cmd=="use-loadout"||cmd=="forget-loadout"||cmd=="forget-save"||cmd=="migration-preview"||cmd=="remove"))||
+             (argc==5&&(cmd=="activate"||cmd=="migrate-save"||cmd=="import-save"||cmd=="trusted-image"||cmd=="asset-source"));
   if(!valid)throw Error("invalid manager command");
   log_root=argv[1];detail::debug_log(log_root,operation,"begin","");ModManager manager(argv[1]);Json result;
   if(cmd=="list")result=installed_summaries(manager.installed());
@@ -63,6 +63,8 @@ DATING_CLI_MAIN{
    for(auto& command:bounded_array(commands,1024))game.command(command);
    result=manager.save_game(detail::cli_ascii(argv[3]),info.digest,game).summary();
   }
+  else if(cmd=="migration-preview")result=manager.migration_preview(detail::cli_ascii(argv[3]));
+  else if(cmd=="migrate-save"){auto request=parse_json(read_input(4096));fields(request,{"token"});result=manager.migrate_save(detail::cli_ascii(argv[3]),detail::cli_ascii(argv[4]),request.at("token").as<std::string>()).summary();}
   else if(cmd=="restore")result=manager.restore_save(detail::cli_ascii(argv[3])).snapshot();
   else if(cmd=="import-save")result=manager.import_save(detail::cli_ascii(argv[3]),detail::cli_ascii(argv[4]),read_input(1024u*1024u)).summary();
   else if(cmd=="export-save"){std::cout<<manager.export_save(detail::cli_ascii(argv[3]))<<'\n';detail::debug_log(log_root,operation,"ok","",elapsed());return 0;}

@@ -13,7 +13,8 @@ std::string life_fingerprint(const ProfileContent& p,std::int64_t seed,std::stri
  for(auto& [id,ds]:profile_dependencies(p)){Json::Array a;for(auto& d:ds)a.emplace_back(d);deps.emplace(id,Json(std::move(a)));}
  // Same policy identifier, content, dependency map and canonical JSON as Python Game.
  // Native playable profiles have uniform permissions and no standalone strict-mode overrides.
- return sha256(dump_json_ascii(Json(Json::Array{Json("shared-game-writes-v1"),document_map(p.world),document_map(p.life),Json(seed),
+ auto life=p.life;for(auto& [id,doc]:life)for(auto group:{"quests","panels"})if(auto i=doc.find(group);i!=doc.end()&&i->second.as<Json::Array>().empty())doc.erase(i);
+ return sha256(dump_json_ascii(Json(Json::Array{Json("shared-game-writes-v1"),document_map(p.world),document_map(life),Json(seed),
      Json(std::string(profile_identity)),Json(Json::Object{}),Json(std::move(deps))})));
 }
 LifeGame LifeGame::from_pack(Pack& pack,std::string_view start,std::int64_t seed){

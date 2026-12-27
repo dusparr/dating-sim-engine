@@ -23,7 +23,7 @@ inline int serve_session(const std::filesystem::path& root){
   auto elapsed=[&]{return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count();};
   try{
    auto req=parse_json(line,{65536,8192,32});auto action=req.at("op").as<std::string>();
-   if(action=="open"||action=="command"||action=="view"||action=="save"||action=="flush"||action=="close")op="session-"+action;
+   if(action=="open"||action=="command"||action=="view"||action=="save"||action=="flush"||action=="close"||action=="inspect")op="session-"+action;
    debug_log(root,op,"begin","");
    Json result;
    if(action=="open"){
@@ -60,6 +60,7 @@ inline int serve_session(const std::filesystem::path& root){
      result=session_view(candidate,profile,expected); // Reject even if presentation fails; retain the old state.
      *game=std::move(candidate);
     }else if(action=="view"){fields(req,{"op"});result=session_view(*game,profile,expected);}
+    else if(action=="inspect"){fields(req,{"op","entity"});result=game->diagnostics(req.at("entity").as<std::string>());}
     else if(action=="save"){fields(req,{"op","slot"});result=session_view(*game,profile,expected);auto o=result.as<Json::Object>();o.emplace("saved",manager.save_game(req.at("slot").as<std::string>(),profile,*game).summary());result=Json(std::move(o));}
     else if(action=="flush"){
      fields(req,{"op"});if(!vault||!expected||!game->vault_snapshot())throw Error("storage not approved for session");

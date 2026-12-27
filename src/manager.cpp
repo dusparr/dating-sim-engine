@@ -220,7 +220,7 @@ struct ModManager::Impl {
   Pack p(path);if(p.fingerprint()!=profile)throw Error("save profile digest mismatch");
   return LifeGame::restore(p,raw,allow_vault);
  }
- SaveSlot store_save(std::string_view name,std::string_view profile,std::string_view raw,bool allow_vault){
+ SaveSlot store_save(std::string_view name,std::string_view profile,std::string_view raw,bool allow_vault,bool require_new=false){
   check_slot(name);if(!valid_digest(profile)||raw.size()>save_limit)throw Error("save input budget or identity");
   check_paths();Transaction tx(*db);
   // Replay the entire journal on the pinned profile identity before publishing.
@@ -229,7 +229,8 @@ struct ModManager::Impl {
   auto digest=sha256(canonical);
   {
    Statement existing(*db,"SELECT name FROM save_slots WHERE name=?1");existing.text(1,name);
-   if(!existing.row()&&scalar(*db,"SELECT count(*) FROM save_slots")>=static_cast<std::int64_t>(slot_limit))
+   bool exists=existing.row();if(exists&&require_new)throw Error("migration destination already exists");
+   if(!exists&&scalar(*db,"SELECT count(*) FROM save_slots")>=static_cast<std::int64_t>(slot_limit))
     throw Error("save slot count");
   }
   detail::Stage stage(save_dir);auto staged=stage.path()/"save.json";
@@ -425,6 +426,40 @@ LifeGame ModManager::restore_save(std::string_view name,bool allow_vault,std::st
  auto slot=impl_->slot(name);if(!expected_digest.empty()&&slot.digest!=expected_digest)throw Error("save slot changed; reopen");
  auto raw=impl_->read_save(slot);
  return impl_->decode(slot.profile,raw,allow_vault);
+}
+
+namespace {
+struct MigrationPlan {Json review;std::string save,profile;};
+MigrationPlan migration_plan(const ModManager& manager,std::string_view source){
+ auto sources=manager.saves();auto found=std::find_if(sources.begin(),sources.end(),[&](auto& s){return s.name==source;});
+ if(found==sources.end())throw Error("unknown save slot");
+ auto active=manager.active();Json::Object report{{"source",Json(std::string(source))},{"source_digest",Json(found->digest)},{"target_profile",Json(active.digest)},{"source_profile",Json(found->profile)}};
+ std::string phase="verify source";std::int64_t index=0;
+ try{
+  auto raw=manager.export_save(source);if(sha256(raw)!=found->digest)throw Error("source changed; review again");
+  auto save=parse_json(raw,{1024u*1024u,500000,64});
+  if(!save.at("vault_initial").is<std::nullptr_t>())throw Error("vault-bearing saves require original profile and separate authorization");
+  auto previous=manager.restore_save(source,false,found->digest);
+  phase="initialize target";auto candidate=manager.load_profile({active.digest,save.at("start").as<std::string>(),save.at("seed").as<std::int64_t>()});
+  phase="replay";for(auto& row:bounded_array(save.at("journal"),1024)){
+   ++index;auto args=row.at("args").as<Json::Object>();if(!args.emplace("op",row.at("op")).second)throw Error("duplicate command op");candidate.command(Json(std::move(args)));
+  }
+  auto migrated=candidate.save();auto before=previous.snapshot().as<Json::Object>(),after=candidate.snapshot().as<Json::Object>();
+  Json::Array changed;for(auto& [key,value]:before)if(!after.contains(key)||after.at(key)!=value)changed.emplace_back(key);
+  report.emplace("ok",Json(true));report.emplace("commands",Json(index));report.emplace("changed_fields",Json(std::move(changed)));
+  // Binds approval to exact source, target profile and replayed result, not a reusable authorization.
+  auto token=sha256(dump_json_ascii(Json(Json::Array{Json(std::string(source)),Json(found->digest),Json(active.digest),Json(sha256(migrated))})));
+  report.emplace("token",Json(token));return {Json(std::move(report)),std::move(migrated),active.digest};
+ }catch(const std::exception& e){
+  report.emplace("ok",Json(false));report.emplace("phase",Json(phase));report.emplace("command",Json(index));report.emplace("error",Json(std::string(e.what())));return {Json(std::move(report)),{},active.digest};
+ }
+}
+}
+Json ModManager::migration_preview(std::string_view source)const{return migration_plan(*this,source).review;}
+SaveSlot ModManager::migrate_save(std::string_view source,std::string_view destination,std::string_view token){
+ auto plan=migration_plan(*this,source);
+ if(!plan.review.at("ok").as<bool>()||!valid_digest(token)||plan.review.at("token").as<std::string>()!=token)throw Error("migration changed or failed; review again");
+ return impl_->store_save(destination,plan.profile,plan.save,false,true);
 }
 
 Json ModManager::update_registry(std::string_view repository,const RegistryFetch& fetch){

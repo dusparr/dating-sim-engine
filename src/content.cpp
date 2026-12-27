@@ -6,7 +6,7 @@
 
 namespace dating {
 const std::vector<std::string> world_groups={"locations","characters","rules"};
-const std::vector<std::string> life_groups={"stats","relationships","routes","activities","presentation","starts","dialogues","items","exports","minigames"};
+const std::vector<std::string> life_groups={"stats","relationships","routes","activities","presentation","starts","dialogues","items","exports","minigames","quests","panels"};
 namespace {
 bool digit(char c){return c>='0'&&c<='9';}bool lower(char c){return c>='a'&&c<='z';}
 bool alnum(char c){return digit(c)||lower(c);}

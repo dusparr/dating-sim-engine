@@ -1,6 +1,6 @@
 # Life-session prototype
 
-The original reference game Harbor Days demonstrates three independently packaged mods: town, people, and social. Install and play via `python -m tools.life_ui` (Python with Tkinter), or run `python -m tools.life_demo` for a headless end-to-end coffee date. No native game integration yet.
+The original reference game Harbor Days demonstrates three independently packaged mods: town, people, and social. Install and play via `python -m tools.life_ui` (Python with Tkinter), or run `python -m tools.life_demo` for a headless end-to-end coffee date. The native C++20/Godot desktop host is the primary playable target; the Python desktop remains a reference.
 
 ## Content contract
 
@@ -32,11 +32,66 @@ Import a local source folder or .dsmod in the GUI. Installed packages are copied
 
 ## Saves
 
-Version 2 saves are JSON journals (up to 1 MiB and 1,024 commands). They contain the exact profile fingerprint, start, seed, and optional starting vault snapshot (no path or grant); replay validated commands against the same content to resume, including mid-dialogue. Save writes are atomic, no pickle/native deserialization. The current prototype does not migrate older or changed content or support long sessions beyond the command cap. The journal is not proof against a player's own save edits.
+Version 2 saves are JSON journals (up to 1 MiB and 1,024 commands). They contain the exact profile fingerprint, start, seed, and optional starting vault snapshot (no path or grant); replay validated commands against the same content to resume, including mid-dialogue. Save writes are atomic, no pickle/native deserialization. The native manager supports explicit review-and-copy migration of non-vault v2 journals to the currently active profile. Version 1 and vault-bearing saves are not migrated; long sessions beyond the command cap remain unsupported. The journal is not proof against a player's own save edits.
 
 ## Try the reference
 
 Install the reference game in the desktop menu, use Harbor Station -> Seabrook College, chat with Alma, then book the Coffee date at Lantern Café at day 1, 12:15. Travel there and wait. Choose the affectionate line. The headless demo reaches 13:00 with 15 directed affection, 25 money, and a completed appointment. The example also contains a Park walk, a second adult character, a weekly schedule, a looping chat choice, and a Safe Script counter.
 
 ## Expanded game scripting
-See [life_api.md](life_api.md) for capability names, lifecycle and permission rules, pure exported functions, deterministic RNG, and the custom turn-based minigame schema. The reference includes Festival ring toss at Seabrook College and a transferable festival token reward. The GUI uses bounded native widgets, not mod-authored UI code.
+See [life_api.md](life_api.md) for capability names, lifecycle and permission rules, pure exported functions, deterministic RNG, and the custom turn-based minigame schema. The reference includes Festival ring toss at Seabrook College and a transferable festival token reward. The GUI uses bounded native widgets, not mod-authored UI code. See the declarative panels below.
+
+
+## Quest journal and read-only panels
+
+Optional life.json groups `quests` and `panels` are validated before activation.
+At most 64 records of each kind per profile; IDs must belong to their mod and
+be unique among life records. Conditions use the existing conditions.schema.json
+grammar. The only dynamic binding supplied by these views is `$player`;
+literal entity IDs are also supported. No new scripting powers are granted.
+
+```json
+{
+  "quests": [
+    {
+      "id": "author.guest.introduction",
+      "name": "Meet Robin",
+      "description": "Get to know a new acquaintance.",
+      "objectives": [
+        {"text": "Finish the conversation", "condition": {"op": "state_ge", "key": "author.guest.met", "value": 1}}
+      ]
+    }
+  ],
+  "panels": [
+    {
+      "id": "author.guest.status",
+      "name": "Robin's route",
+      "rows": [
+        {"label": "Introduction complete", "kind": "state", "key": "author.guest.met"},
+        {"label": "Tip", "kind": "text", "value": "Visit the café."}
+      ]
+    }
+  ]
+}
+```
+
+A quest has 1–8 objectives. Optional `visible_if` reveals the quest permanently
+when true. Each objective latches complete when its condition is true while
+the quest is visible; all completed objectives finish the quest. Evaluation
+occurs on initialization and after each successful game command, not between
+individual script statements. Use existing gameplay effects to set objective
+state; quest completion does not run scripts or grant rewards by itself.
+
+A panel has 1–12 read-only rows. Optional `visible_if` is evaluated dynamically.
+Row kinds: text (value, up to 1024 characters), state (key, loaded namespace,
+missing means 0), stat (id, player's typed stat), item (id, player's item
+count). Labels and names are plain text. Unknown fields, unrecognized row
+kinds, actions, custom HTML, native widgets or executable snippets are rejected.
+
+The host records up to 64 recent dialogue/minigame lines and player selections,
+including conversation loops. Quests and history are reconstructed from the
+existing v2 save journal; failed commands never change them. Empty new groups
+do not alter fingerprints of existing v2 saves. The Python reference exposes
+the same read-only journal data via Game.journal_view(); the Godot frontend
+displays it. The Python reference desktop has not been extended with these
+new views.

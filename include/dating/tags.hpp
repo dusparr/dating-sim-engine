@@ -25,6 +25,7 @@ public:
  std::vector<std::pair<std::string,std::string>> advance(std::int64_t tick);
  bool matches(std::string_view entity,const TagQuery& q={}) const;
  std::vector<std::string> find(const TagQuery&) const;
+ Json describe(std::string_view entity)const;
  std::int64_t now() const{return now_;}
  std::size_t grants() const{return count_;}
 };

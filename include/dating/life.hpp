@@ -49,7 +49,12 @@ class LifeGame {
  std::optional<LifeSession> session_;
  Json last_minigame_;
  std::optional<Json::Object> vault_data_,vault_initial_;
- Json::Array journal_;
+ Json::Array journal_,history_;
+ std::set<StatePair> quest_progress_;
+ std::set<std::string> quest_visible_;
+ void update_quests();
+ bool condition(const Json&)const;
+ void history_line(std::string,std::string,std::string);
  Trace trace_;
  void append_trace(Trace);
  void require_character(std::string_view)const;
@@ -94,6 +99,7 @@ public:
  Json calendar()const;
  Json snapshot()const;
  Json player_view()const;
+ Json diagnostics(std::string_view entity)const;
  const Trace& command(const Json& command);
  const Json::Array& journal()const{return journal_;}
  // Trusted host authorization only, before the first command. No script sees a path.

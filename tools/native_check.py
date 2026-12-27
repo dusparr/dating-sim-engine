@@ -179,6 +179,8 @@ def main():
         run_checks(native_manager, decoder, tmp/"live-session-host", ROOT)
         from tools.native_alpha_check import run_checks as alpha_checks
         alpha_checks(native_manager,tmp/"alpha-host")
+        from tools.native_authoring_check import run_checks as authoring_checks
+        authoring_checks(native_manager,tmp/"authoring-host")
         if args.godot:
             run(args.godot.resolve(), "--headless", "--path", REPO/"presentation", "--", "--manager", native_manager, "--library", tmp/"godot-ui-library", "--integration-smoke", timeout=120)
         ticks = [0, 479, 480, 719, 720, 735, 1079, 1080, 5*1440+480, 6*1440+480, 7*1440+480]

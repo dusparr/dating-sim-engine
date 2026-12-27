@@ -50,6 +50,7 @@ var decoder_path := ""
 var audio: AudioStreamPlayer
 var ambience_key := ""
 var asset_cache: Dictionary = {}
+var cache_order: Array[String] = []
 var cache_bytes := 0
 var current_view: Dictionary = {}
 var trusted_images := false # opt-in bounded decoding, not an OS sandbox
@@ -151,7 +152,16 @@ func _ready() -> void:
 	if smoke:
 		# This proves the Godot control tree builds, independently of native binaries.
 		assert(is_instance_valid(installed_list) and is_instance_valid(remote_list))
-		print("Dating frontend smoke: opening library rendered")
+		var decoded:=decode_resource("png",{"kind":"rgba8","width":1,"height":1,"data":"/////w=="})
+		assert(decoded.bytes==4)
+		cache_resource("smoke",decoded)
+		assert(asset_cache["smoke"].resource==decoded.resource)
+		assert(cache_bytes==4)
+		assert(decode_resource("png",{"kind":"rgba8","width":2,"height":1,"data":"/////w=="}).is_empty())
+		for i in range(128): cache_resource("test-"+str(i),decoded)
+		assert(not asset_cache.has("smoke") and cache_order.size()==128 and cache_bytes==512)
+		asset_cache.clear();cache_order.clear();cache_bytes=0
+		print("Dating frontend smoke: opening library and decoded asset cache passed")
 		get_tree().quit(0)
 	elif integration_smoke:
 		integration_install.call_deferred()
@@ -335,6 +345,7 @@ func settings() -> void:
 	btn(row,"Apply",func():
 		engine_path=exe.text
 		library=lib.text
+		asset_cache.clear();cache_order.clear();cache_bytes=0;audio.stop();ambience_key=""
 		decoder_path=engine_path.get_base_dir().path_join("dating_decode.exe" if OS.get_name()=="Windows" else "dating_decode")
 		show_library()
 		refresh_library()
@@ -344,7 +355,7 @@ func settings() -> void:
 	images.button_pressed=trusted_images
 	images.toggled.connect(func(value):
 		trusted_images=value
-		if not value: asset_cache.clear();cache_bytes=0;audio.stop();ambience_key=""
+		if not value: asset_cache.clear();cache_order.clear();cache_bytes=0;audio.stop();ambience_key=""
 	)
 	box.add_child(images)
 	box.add_child(label("Assets are decoded by a separate bounded worker; this is not a full OS sandbox. Off by default.",14,MUTED))
@@ -456,6 +467,20 @@ func show_library() -> void:
 	saves_list.custom_minimum_size=Vector2(440,110)
 	storage.add_child(saves_list)
 	btn(storage,"Restore selected",restore_selected)
+	var migration_slot:=line(storage,"","New migration save slot")
+	btn(storage,"Review migration to active profile",func():
+		var idx:=saves_list.get_selected_items()
+		if idx.is_empty() or migration_slot.text.is_empty(): return
+		var source: String=saves[idx[0]].name
+		var destination:=migration_slot.text
+		invoke("migration-preview",[source],null,func(report):
+			if not report.ok:
+				show_detail("Migration blocked",JSON.stringify(report,"  "))
+				return
+			var details:="Replay "+str(report.commands)+" commands under the active profile. Original save will be kept. Changed state fields: "+", ".join(report.changed_fields)+". Outcomes may differ even if the replay succeeds."
+			ask("Create migrated save: "+destination,details,func(): invoke("migrate-save",[source,destination],{"token":report.token},func(_v): refresh_lists()))
+		)
+	)
 	btn(storage,"Forget selected",func(): var idx=saves_list.get_selected_items();if not idx.is_empty(): ask("Forget save","Remove the selected save slot? Its blob can be cleaned later.",func(): invoke("forget-save",[saves[idx[0]].name],null,func(_v): refresh_lists())))
 	btn(storage,"Review cache cleanup",func(): invoke("cleanup-preview",[],null,func(data): ask("Remove unused cached data",str(data.files.size())+" unreferenced files, "+str(data.bytes)+" bytes. Active and saved profiles are retained.",func(): invoke("cleanup",[],null,func(_v): refresh_lists()))))
 	populate_lists()
@@ -660,6 +685,27 @@ func accept_view(data: Dictionary) -> void:
 	vault_dirty=data.vault_dirty
 	render_game()
 
+func show_detail(title: String,body: String) -> void:
+	var dialog:=AcceptDialog.new()
+	dialog.title=title
+	dialog.min_size=Vector2i(620,420)
+	var output:=TextEdit.new()
+	output.editable=false
+	output.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
+	output.custom_minimum_size=Vector2(600,360)
+	output.text=body
+	dialog.add_child(output)
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.close_requested.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+func show_history() -> void:
+	var entries: PackedStringArray=[]
+	for entry in current_view.get("history",[]):
+		entries.append("["+str(int(entry.tick))+"] "+str(entry.speaker)+": "+str(entry.text))
+	show_detail("Conversation history","\n\n".join(entries) if not entries.is_empty() else "No conversations yet.")
+
 func render_game() -> void:
 	clear_page()
 	var state: Dictionary=current_view.state
@@ -745,6 +791,24 @@ func render_game() -> void:
 		social.hide()
 	var side:=section(panels,"Status")
 	for stat in current_view.stats: side.add_child(label(stat.name+": "+str(stat.value),16))
+	btn(side,"Conversation history",show_history)
+	var quests: Array=current_view.get("quests",[])
+	if not quests.is_empty():
+		btn(side,"Quest journal",func():
+			var entries: PackedStringArray=[]
+			for quest in quests:
+				entries.append(str(quest.name)+(" (Completed)" if quest.completed else "")+"\n"+str(quest.description))
+				for objective in quest.objectives: entries.append(("✓ " if objective.completed else "○ ")+str(objective.text))
+				entries.append("")
+			show_detail("Quest journal","\n".join(entries))
+		)
+	for panel_data in current_view.get("panels",[]):
+		var panel:=section(side,str(panel_data.name))
+		for field in panel_data.rows: panel.add_child(label(str(field.label)+": "+str(field.value),14))
+	var debug_entity:=line(side,str(state.player),"Entity ID")
+	btn(side,"Inspect game state (developer)",func():
+		session_request({"op":"inspect","entity":debug_entity.text},func(data): show_detail("Developer diagnostics",JSON.stringify(data,"  ")))
+	)
 	side.add_child(label("Appointments",18,ACCENT))
 	var can_wait:=false
 	for action in current_view.actions:
@@ -779,21 +843,19 @@ func render_game() -> void:
 			if not next_audio.is_empty(): pending_images.append([next_audio,audio,"wav"])
 		load_next_image()
 
-func apply_decoded(item: Array,data: Dictionary) -> void:
-	if not is_instance_valid(item[1]) or not data.has("data"): return
+func decode_resource(kind: String,data: Dictionary) -> Dictionary:
+	if not data.get("data") is String: return {}
 	var raw:=Marshalls.base64_to_raw(str(data.data))
-	if item[2]=="png" and data.get("kind")=="rgba8":
+	if kind=="png" and data.get("kind")=="rgba8":
 		var w:=int(data.get("width",0))
 		var h:=int(data.get("height",0))
-		if w<1 or w>2048 or h<1 or h>2048 or raw.size()!=w*h*4: return
+		if w<1 or w>2048 or h<1 or h>2048 or raw.size()!=w*h*4: return {}
 		var image:=Image.create_from_data(w,h,false,Image.FORMAT_RGBA8,raw)
-		item[1].texture=ImageTexture.create_from_image(image)
-		item[1].modulate.a=0.0
-		create_tween().tween_property(item[1],"modulate:a",1.0,0.20)
-	elif item[2]=="wav" and data.get("kind")=="pcm16":
+		return {"resource":ImageTexture.create_from_image(image),"bytes":raw.size()}
+	elif kind=="wav" and data.get("kind")=="pcm16":
 		var rate:=int(data.get("rate",0))
 		var channels:=int(data.get("channels",0))
-		if rate<8000 or rate>48000 or channels<1 or channels>2 or raw.size()==0 or raw.size()>4*1024*1024 or raw.size()%(channels*2)!=0 or raw.size()>rate*channels*2*60: return
+		if rate<8000 or rate>48000 or channels<1 or channels>2 or raw.size()==0 or raw.size()>4*1024*1024 or raw.size()%(channels*2)!=0 or raw.size()>rate*channels*2*60: return {}
 		var sound:=AudioStreamWAV.new()
 		sound.format=AudioStreamWAV.FORMAT_16_BITS
 		sound.mix_rate=rate
@@ -801,16 +863,42 @@ func apply_decoded(item: Array,data: Dictionary) -> void:
 		sound.data=raw
 		sound.loop_mode=AudioStreamWAV.LOOP_FORWARD
 		sound.loop_end=int(raw.size()/(channels*2))
-		audio.stream=sound
+		return {"resource":sound,"bytes":raw.size()}
+	return {}
+
+func apply_resource(item: Array,data: Dictionary) -> void:
+	if not is_instance_valid(item[1]) or not data.has("resource"): return
+	if item[2]=="png":
+		item[1].texture=data.resource
+		item[1].modulate.a=0.0
+		create_tween().tween_property(item[1],"modulate:a",1.0,0.20)
+	elif item[2]=="wav":
+		audio.stream=data.resource
 		ambience_key=profile+":"+str(item[0])
 		audio.play()
+
+func cache_resource(key: String,data: Dictionary) -> void:
+	var size:int=data.bytes
+	if size>32*1024*1024: return
+	if asset_cache.has(key):
+		cache_bytes-=int(asset_cache[key].bytes)
+		cache_order.erase(key)
+	while not cache_order.is_empty() and (cache_bytes+size>32*1024*1024 or cache_order.size()>=128):
+		var oldest:String=cache_order.pop_front()
+		cache_bytes-=int(asset_cache[oldest].bytes)
+		asset_cache.erase(oldest)
+	asset_cache[key]=data
+	cache_order.append(key)
+	cache_bytes+=size
 
 func load_next_image() -> void:
 	if pending_images.is_empty(): return
 	var item: Array=pending_images.pop_front()
 	var key:=profile+":"+str(item[0])
 	if asset_cache.has(key):
-		apply_decoded(item,asset_cache[key])
+		cache_order.erase(key)
+		cache_order.append(key)
+		apply_resource(item,asset_cache[key])
 		load_next_image()
 		return
 	if not FileAccess.file_exists(decoder_path):
@@ -843,13 +931,10 @@ func _decode_finished(item: Array,key: String,body: String) -> void:
 	worker=null
 	busy=false
 	var data:Variant=JSON.parse_string(body) if body.length()<=24*1024*1024 else null
-	if data is Dictionary and data.has("data") and data.data is String:
-		var size:int=data.data.length()
-		if cache_bytes+size>32*1024*1024: asset_cache.clear();cache_bytes=0
-		if size<=32*1024*1024:
-			asset_cache[key]=data
-			cache_bytes+=size
-		apply_decoded(item,data)
+	var decoded: Dictionary=decode_resource(item[2],data) if data is Dictionary else {}
+	if not decoded.is_empty():
+		cache_resource(key,decoded)
+		apply_resource(item,decoded)
 		ui_log("asset-decode","ok")
 	else: ui_log("asset-decode","rejected or disconnected")
 	load_next_image()

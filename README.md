@@ -37,3 +37,18 @@ Authoring: [scripting](docs/scripting/README.md), [Python-shaped Safe Script](do
 Run `python -m tools.life_demo --minigame` for the packed minigame and gift-transfer demonstration. The reference game now also supports a turn-based ring-toss minigame, inventory rewards, gifts, typed scripting APIs and pure dependency-checked cross-mod function exports.
 
 All enabled mods share validated game-state write permissions. Optional [player-approved mod data storage](docs/scripting/mod_storage.md) allows a bounded engine-managed JSON vault, never raw filesystem access. Both the Python reference and Godot native frontend expose explicit grant and flush controls. Grants apply only to the next native session and are not persisted.
+
+
+## Content creation and journal tools
+
+- `python -m tools.mod_wizard --gui` opens a standalone trusted Tkinter wizard
+  for creating original characters, locations, tag-selected schedules,
+  conversations, activities, a quest and a read-only panel. Select a new
+  output directory. Defaults target Harbor Days; change world, dependency and
+  route anchor for another base mod. Use `--help` for noninteractive CLI usage.
+  Validate with `tools.mod_check` and import via **Pack source folder**.
+- In the native game: recent conversation history, persistent quest
+  objectives, declarative mod panels and read-only developer diagnostics.
+- Review/copy non-vault v2 saves to an updated active profile from the library.
+- Run `python -m tools.native_authoring_check --engine build/Debug/dating_manager.exe`
+  for focused local feature checks, or the normal native suite for regressions.

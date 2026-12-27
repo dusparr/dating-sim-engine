@@ -199,3 +199,22 @@ A failed report has ok=false, phase, error and optional bounded dependency
 hints for missing identities/versions. Hints consider installed candidates,
 including unrelated versions, and are not a solver conflict proof. The
 normal activation path validates again; a preview is not an activation token.
+
+
+## Explicit save compatibility migration
+
+Activate the desired updated mod profile before reviewing the saved game.
+`migration-preview SLOT` verifies the original pinned v2 journal, initializes
+the target profile using the original start and seed, and replays every
+command. It returns ok, source/target digests, command count, changed snapshot
+field names, and a review token; failures identify the phase and one-based
+replay command index. This is a compatibility check, not a promise of identical
+story outcomes. Replayed save history and quests follow the new definitions.
+
+`migrate-save SLOT NEW_SLOT` accepts JSON input `{"token":"<review token>"}`.
+It recomputes the preview, requires the exact token, and publishes a verified
+copy to a **new** slot. Existing source and destination slots are not
+overwritten. A changed source, target or output requires another review.
+The old profile remains usable via the original save. Vault-bearing saves,
+older save formats, renamed/missing start IDs and incompatible replay commands
+are not automatically repaired. No external vault access occurs.

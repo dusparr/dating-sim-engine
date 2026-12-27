@@ -58,4 +58,19 @@ std::vector<std::string> Tags::find(const TagQuery& q) const{
  else for(auto& [e,g]:entities_)candidates.insert(e);
  std::vector<std::string> out;for(auto& e:candidates)if(matches(e,q))out.push_back(e);return out;
 }
+Json Tags::describe(std::string_view entity)const{
+ auto found=entities_.find(entity);if(found==entities_.end())throw Error("unknown diagnostic entity");
+ Json::Array out;
+ for(auto& [tag,sources]:found->second){
+  if(out.size()>=128)break;
+  Json::Array grants;
+  for(auto& [source,expires]:sources){
+   if(grants.size()>=16)break;
+   grants.emplace_back(Json::Object{{"source",Json(source)},{"expires",expires?Json(*expires):Json()}});
+  }
+  out.emplace_back(Json::Object{{"tag",Json(tag)},{"grants",Json(std::move(grants))},{"source_count",Json(static_cast<std::int64_t>(sources.size()))}});
+ }
+ return Json(Json::Object{{"tags",Json(std::move(out))},{"tag_count",Json(static_cast<std::int64_t>(found->second.size()))}});
+}
+
 }

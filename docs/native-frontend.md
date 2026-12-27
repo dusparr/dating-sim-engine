@@ -197,3 +197,23 @@ The local test suite uses injected GitHub responses, not live accounts or
 remote traffic. Windows build/runtime and actual graphical desktop interaction
 are separate manual verification tasks; Godot headless integration smoke checks
 the opening-screen controls and the native host play/save/restore bridge.
+
+
+## Authoring and player tools
+
+On the game status sidebar: Conversation history shows the last 64 lines and
+choices, Quest journal lists revealed objectives, declared panels display
+read-only data. Inspect game state accepts an entity ID (initially the player)
+and shows tag grants, ownership, relationships, session and last event trace
+as selectable text. This is read-only trusted-host diagnostics, not an eval
+console or mod scripting endpoint. Requests are recorded in the normal engine
+debug log. The library's migration review takes the selected save and a new
+slot name; activate the desired updated profile first. Review the fields that
+changed and confirm to create a separate save.
+
+With optional media enabled, the interface caches validated decoded textures
+and WAV streams by pinned profile and entry (128 resources, 32 MiB raw byte
+accounting). Least-recently-used entries are evicted rather than flushing the
+entire cache. Cache hits reuse the resource without base64 decoding, image
+allocation or audio reconstruction. Active resources, GPU overhead and
+transient decoder buffers are outside the cache's raw-byte accounting.

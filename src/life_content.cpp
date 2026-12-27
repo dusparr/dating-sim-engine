@@ -78,6 +78,25 @@ LifeContent::LifeContent(const RuntimeWorld& w,const LifeDocuments& docs){
  for(auto& [id,s]:records("items")){
   fields(s,{"id","name","max_stack","tags"},{"description"});text(s.at("name"));num(s.at("max_stack"),1,lim);tag_list(s.at("tags"));if(auto p=s.get("description"))text(*p,4096);
  }
+ for(auto group:{"quests","panels"})if(records(group).size()>64)throw Error("journal/panel count budget");
+ for(auto& [id,s]:records("quests")){
+  fields(s,{"id","name","description","objectives"},{"visible_if"});text(s.at("name"));text(s.at("description"),1024);
+  if(auto p=s.get("visible_if"))validate_condition(*p);
+  auto& objectives=bounded_array(s.at("objectives"),8);if(objectives.empty())throw Error("empty quest");
+  for(auto& o:objectives){fields(o,{"text","condition"});text(o.at("text"));validate_condition(o.at("condition"));}
+ }
+ for(auto& [id,s]:records("panels")){
+  fields(s,{"id","name","rows"},{"visible_if"});text(s.at("name"));
+  if(auto p=s.get("visible_if"))validate_condition(*p);
+  auto& rows=bounded_array(s.at("rows"),12);if(rows.empty())throw Error("empty panel");
+  for(auto& r:rows){
+   text(r.at("label"));auto kind=str(r.at("kind"));
+   if(kind=="text"){fields(r,{"label","kind","value"});text(r.at("value"),1024);}
+   else if(kind=="state"){fields(r,{"label","kind","key"});if(!w.data.can_write_state(str(r.at("key"))))throw Error("unknown panel state namespace");}
+   else if(kind=="stat"||kind=="item"){fields(r,{"label","kind","id"});record(kind=="stat"?"stats":"items",str(r.at("id")));}
+   else throw Error("panel row kind");
+  }
+ }
  for(auto& [id,s]:records("exports")){
   fields(s,{"id","source"});programs_.emplace(program_key(id,"export"),script::Program(str(s.at("source")),script::Mode::pure));
  }

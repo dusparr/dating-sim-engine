@@ -3,10 +3,11 @@ from copy import deepcopy
 from tools.tags import identifier,tag_name
 from tools.schedule import validate_selector
 from tools.dialogue import Dialogue
+from tools.conditions import validate_condition
 from tools.world_loader import safe_name
 from tools.safe_script import validate_script,validate_export,atom,name
 
-GROUPS=("stats","relationships","routes","activities","presentation","starts","dialogues","items","exports","minigames")
+GROUPS=("stats","relationships","routes","activities","presentation","starts","dialogues","items","exports","minigames","quests","panels")
 def fields(obj,keys,optional=()):
     if not isinstance(obj,dict) or not set(keys)<=set(obj) or not set(obj)<=set(keys)|set(optional):
         raise ValueError("record fields")
@@ -66,6 +67,32 @@ def read_content(world,documents):
         text(item["name"]);number(item["max_stack"],1,10**9)
         for tag in group(item["tags"],64):tag_name(tag)
         if "description" in item:text(item["description"],4096)
+    for kind in ("quests","panels"):
+        if len(records[kind])>64:raise ValueError("journal/panel count budget")
+        for row in records[kind].values():
+            fields(row,("id","name","description","objectives") if kind=="quests" else ("id","name","rows"),("visible_if",))
+            text(row["name"])
+            if "visible_if" in row:validate_condition(row["visible_if"])
+            if kind=="quests":
+                text(row["description"],1024)
+                objectives=group(row["objectives"],8)
+                if not objectives:raise ValueError("empty quest")
+                for obj in objectives:
+                    fields(obj,("text","condition"));text(obj["text"]);validate_condition(obj["condition"])
+            else:
+                rows=group(row["rows"],12)
+                if not rows:raise ValueError("empty panel")
+                for r in rows:
+                    text(r["label"])
+                    k=r["kind"]
+                    if k=="text":fields(r,("label","kind","value"));text(r["value"],1024)
+                    elif k=="state":
+                        fields(r,("label","kind","key"))
+                        if not world.can_write_state(r["key"],owners[row["id"]]):raise ValueError("unknown panel state namespace")
+                    elif k in ("stat","item"):
+                        fields(r,("label","kind","id"))
+                        if r["id"] not in records["stats" if k=="stat" else "items"]:raise ValueError("unknown panel reference")
+                    else:raise ValueError("panel row kind")
     for export in records["exports"].values():
         fields(export,("id","source"))
         validate_export(export["source"])

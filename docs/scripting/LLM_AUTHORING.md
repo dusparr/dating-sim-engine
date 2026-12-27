@@ -34,3 +34,19 @@ prints JSON (ok, phase, error, dependency hints, selected package digests,
 scenarios and record counts). A nonzero exit means validation failed. A
 profile with no start can be a valid reusable content library; pass --start
 when testing an actually playable scenario.
+
+
+## Authoring quest journals and mod panels
+
+Use the `quests` and `panels` arrays in life.json (see life.md and
+life.schema.json). Define conditions only with the documented tag and
+integer-state predicates; use `$player` or literal entity IDs. Quest reveal
+and objective completion latch after successful commands. Panels are
+display-only, with text/state/stat/item rows. Do not invent commands, widget
+code, reward hooks, or HTML. Any actual gameplay effects remain in validated
+activities, dialogue choices or world rules. Generate initial and completed
+state cases, a failing condition, and a save/replay test.
+
+For a starter package use `python -m tools.mod_wizard --gui` (trusted local
+authoring tool, not mod code). It creates manifest.json, world.json and life.json
+in a new directory; then run the native author check with all dependencies.

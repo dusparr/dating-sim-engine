@@ -64,6 +64,8 @@ public:
  std::vector<SaveSlot> saves() const;
  SaveSlot save_game(std::string_view slot,std::string_view profile,const LifeGame&);
  SaveSlot import_save(std::string_view slot,std::string_view profile,std::string_view bytes);
+ Json migration_preview(std::string_view source)const;
+ SaveSlot migrate_save(std::string_view source,std::string_view destination,std::string_view token);
  std::string export_save(std::string_view slot) const;
  // Only a separately authorized player-facing host may set allow_vault.
  // Replay is in memory and never opens or flushes the external vault.

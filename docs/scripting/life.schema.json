@@ -1115,6 +1115,188 @@
         ]
       },
       "maxItems": 256
+    },
+    "quests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1
+          },
+          "objectives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "minLength": 1
+                },
+                "condition": {
+                  "$ref": "conditions.schema.json"
+                }
+              },
+              "required": [
+                "text",
+                "condition"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "visible_if": {
+            "$ref": "conditions.schema.json"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "objectives"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 64
+    },
+    "panels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "actions.schema.json#/$defs/key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "const": "text"
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 1024,
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "kind",
+                    "value"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "const": "state"
+                    },
+                    "key": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "kind",
+                    "key"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "const": "stat"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "kind",
+                    "id"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "const": "item"
+                    },
+                    "id": {
+                      "$ref": "actions.schema.json#/$defs/key"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "kind",
+                    "id"
+                  ]
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 12
+          },
+          "visible_if": {
+            "$ref": "conditions.schema.json"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "rows"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 64
     }
   },
   "required": []
